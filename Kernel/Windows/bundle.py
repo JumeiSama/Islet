@@ -47,7 +47,11 @@ def check_kernel(source, engine):
     if verify.inventory(source) != json.loads((source / "sha256.json").read_text(encoding="utf-8")):
         raise ValueError("内核摘要或文件集合不符 " + brand)
     patch = engine + ".patch"
-    if digest(folder / "IsletSource" / patch) != digest(Path(__file__).with_name(patch)):
+    # inventory 已逐字节验证原包。跨 Windows 与 macOS 工作树比较补丁时，
+    # 只统一 Git 自动转换的 CRLF 与 LF，其他字节（包括行尾空格）必须相同。
+    def source_bytes(file):
+        return file.read_bytes().replace(b"\r\n", b"\n")
+    if source_bytes(folder / "IsletSource" / patch) != source_bytes(Path(__file__).with_name(patch)):
         raise ValueError("内核补丁版本不符 " + brand)
     return folder
 

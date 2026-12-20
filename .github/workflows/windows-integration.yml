@@ -13,6 +13,7 @@ permissions:
 env:
   MANAGER_HASH: b6006267e08532db0611b032d5977309773e134958a6fb9133a7cfd258b538c7
   CHROMIUM_RUN: ''
+  PYTHONUTF8: '1'
 jobs:
   integration:
     runs-on: windows-2022
