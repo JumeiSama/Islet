@@ -44,14 +44,14 @@ if ($Engine -eq 'gecko') {
     if ((Get-FileHash $setup).Hash -ne '4BA2DC07EFB5E4804B37C3CF115BDEC0D11AA2AFD178004DCF8501CCAF74C6D3') {
         throw 'Invalid Windows SDK digest'
     }
-    $proc = Start-Process $setup -ArgumentList '/quiet','/norestart','/features','OptionId.DesktopCPPx64','OptionId.DesktopCPPx86','OptionId.UWP','OptionId.Debugger' -Wait -PassThru
+    $proc = Start-Process $setup -ArgumentList '/q','/norestart' -Wait -PassThru
     if ($proc.ExitCode -notin 0,3010) { throw "Windows SDK setup failed: $($proc.ExitCode)" }
     $env:ISLET_DEPOT_TOOLS = 'D:\depot_tools'
     git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git $env:ISLET_DEPOT_TOOLS
     if ($LASTEXITCODE) { throw 'depot_tools download failed' }
     $env:Path = "$env:ISLET_DEPOT_TOOLS;$env:Path"
     $env:DEPOT_TOOLS_WIN_TOOLCHAIN = '0'
-    $env:DEPOT_TOOLS_UPDATE = '0'
+    $env:DEPOT_TOOLS_UPDATE = '1'
     $env:GYP_MSVS_VERSION = '2026'
     cmd.exe /d /c 'gclient.bat --version'
     if ($LASTEXITCODE) { throw 'depot_tools initialization failed' }

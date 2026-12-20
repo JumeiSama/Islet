@@ -22,16 +22,25 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 355
     steps:
-      - uses: actions/checkout@v4
+      # 只修复一个引擎的工具链时，允许提交消息显式指定引擎以避免重复构建。
+      - name: Select build
+        id: selection
+        if: (!contains(github.event.head_commit.message, '[gecko-only]') || matrix.engine == 'gecko') && (!contains(github.event.head_commit.message, '[chromium-only]') || matrix.engine == 'chromium')
+        run: '"selected=yes" >> $env:GITHUB_OUTPUT'
+      - if: steps.selection.outputs.selected == 'yes'
+        uses: actions/checkout@v4
         with:
           persist-credentials: false
           sparse-checkout: Kernel/Windows
-      - uses: actions/setup-python@v5
+      - if: steps.selection.outputs.selected == 'yes'
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Prepare verified toolchain and compile
+        if: steps.selection.outputs.selected == 'yes'
         run: ./Kernel/Windows/Hosted.ps1 -Engine ${{ matrix.engine }}
-      - uses: actions/upload-artifact@v4
+      - if: steps.selection.outputs.selected == 'yes'
+        uses: actions/upload-artifact@v4
         with:
           name: Tested-Windows-x64-${{ matrix.engine }}
           path: D:/islet-result
