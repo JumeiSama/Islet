@@ -195,7 +195,8 @@ private struct WorkspaceProfile: Codable {
         id = try string(.id)
         name = try string(.name)
         group = try string(.group)
-        browser = try string(.browser, "IsletGecko")
+        // 缺省浏览器与 Windows 的 Profile 初值一致，避免精简请求改变浏览器。
+        browser = try string(.browser, "Edge")
         homepage = try string(.homepage)
         language = try string(.language)
         timezone = try string(.timezone)
