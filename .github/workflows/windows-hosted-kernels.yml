@@ -1,0 +1,39 @@
+name: Windows isolated kernel builds
+on:
+  push:
+    branches: [codex/windows-port]
+    paths: ['.github/workflows/windows-hosted-kernels.yml','Kernel/Windows/Hosted.ps1']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 每个内核独占一台临时机器。既不会共用源码与工具链，也不会接触发布凭据。
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: gecko
+            os: windows-2022
+          - engine: chromium
+            os: windows-2025-vs2026
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: Kernel/Windows
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare verified toolchain and compile
+        run: ./Kernel/Windows/Hosted.ps1 -Engine ${{ matrix.engine }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tested-Windows-x64-${{ matrix.engine }}
+          path: D:/islet-result
+          if-no-files-found: error
+          retention-days: 7
