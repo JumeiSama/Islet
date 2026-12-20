@@ -127,3 +127,16 @@
  }
  
  const char* WebGLDebugRendererInfo::ExtensionName() {
+--- a/ui/gfx/color_space_win.cc
++++ b/ui/gfx/color_space_win.cc
+@@ -407,7 +407,9 @@
+     case DXGI_COLOR_SPACE_RESERVED:
+     case DXGI_COLOR_SPACE_CUSTOM:
++    // 新版 SDK 会追加枚举值。保留原来对未知色彩空间返回空值的行为，
++    // 以便较早的 SDK 也能编译，同时不将未知广色域误判为 sRGB。
++    default:
+       return ColorSpace();
+   }
+-  return ColorSpace();
+ }
+ 

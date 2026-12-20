@@ -2,7 +2,7 @@ name: Windows isolated kernel builds
 on:
   push:
     branches: [codex/windows-port]
-    paths: ['.github/workflows/windows-hosted-kernels.yml','Kernel/Windows/Hosted.ps1']
+    paths: ['.github/workflows/windows-hosted-kernels.yml','Kernel/Windows/Hosted.ps1','Kernel/Windows/*.patch','Kernel/Windows/args.gn','Kernel/Windows/mozconfig']
   workflow_dispatch:
 
 permissions:
