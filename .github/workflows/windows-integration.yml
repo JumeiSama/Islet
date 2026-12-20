@@ -1,0 +1,95 @@
+name: Windows manager and verified kernels
+on:
+  push:
+    branches: [codex/windows-port]
+    paths: ['.github/workflows/windows-integration.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+
+# 只消费本仓库中指定作业的成品。不同内核来自不同机器，需要在新系统上再验收一次。
+# 在 Chromium 通过验收前保持空值，单内核集成包不会使用双内核的产物名称。
+env:
+  MANAGER_HASH: b6006267e08532db0611b032d5977309773e134958a6fb9133a7cfd258b538c7
+  CHROMIUM_RUN: ''
+jobs:
+  integration:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: Kernel/Windows
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '50633300060'
+          name: Islet-Windows-x64
+          path: input
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '50657438992'
+          name: Tested-Windows-x64-gecko
+          path: gecko
+      - if: env.CHROMIUM_RUN != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ env.CHROMIUM_RUN }}
+          name: Tested-Windows-x64-chromium
+          path: chromium
+      - name: Test archive, brand and fresh profile launches
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manager = "input/Islet-Windows-x64.zip"
+          if ((Get-FileHash $manager).Hash -ne $env:MANAGER_HASH) { throw 'Manager digest mismatch' }
+          if ($env:CHROMIUM_RUN) {
+            python -B Kernel/Windows/bundle.py --manager $manager --manager-sha256 $env:MANAGER_HASH --gecko gecko --chromium chromium --output release
+            if ($LASTEXITCODE) { throw 'Dual-kernel validation failed' }
+            Get-Content release/Windows-dual-acceptance.txt
+            Get-Content release/SHA256SUMS-Dual.txt
+            exit 0
+          }
+          python -B Kernel/Windows/verify.py gecko --engine gecko
+          if ($LASTEXITCODE) { throw 'Gecko validation failed' }
+          7z x -y $manager | Out-Null
+          if ($LASTEXITCODE) { throw 'Manager extraction failed' }
+          Move-Item gecko/Kernels Islet/Kernels
+          Move-Item gecko/sha256.json Islet/sha256.json
+          $app = Start-Process "$PWD/Islet/Islet.exe" -ArgumentList '--self-test' -PassThru
+          try {
+            if (!$app.WaitForExit(180000)) { throw 'Self-test timed out' }
+            if ($app.ExitCode) { throw 'Self-test failed' }
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+            if (Test-Path Islet/self-test.log) { Get-Content Islet/self-test.log }
+          }
+          $lines = Get-Content Islet/self-test.log
+          foreach ($line in 'PASS isolated launch and stop IsletGecko','PASS Mihomo HTTP forwarding via loopback','PASS desktop self-test') {
+            if ($lines -notcontains $line) { throw "Missing $line" }
+          }
+          python -B Kernel/Windows/verify.py Islet --engine gecko --static
+          if ($LASTEXITCODE) { throw 'Gecko changed during launch' }
+          New-Item -ItemType Directory release | Out-Null
+          Move-Item Islet/self-test.log release/Windows-Gecko-acceptance.txt
+          # 本次交付只含 Gecko，保留对另一个内核的明确缺件说明。
+          $text = (Get-Content Islet/README.md -Raw).Replace('Windows 版自编译内核仍待构建和验收，当前包需已有 Edge、Chrome、Firefox 或 Brave，首次默认环境使用 Edge。','本包内含自编译 IsletGecko，可在新建环境时选择。IsletChromium 尚未随包交付。首次默认环境使用本机 Edge。')
+          Set-Content Islet/README.md -Value $text -Encoding utf8
+          7z a -tzip -mx=5 release/Islet-Windows-x64-Gecko.zip Islet | Out-Null
+          if ($LASTEXITCODE) { throw 'Packaging failed' }
+          Get-FileHash release/*.zip,release/*acceptance.txt | ForEach-Object {
+            "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)"
+          } | Tee-Object -FilePath release/SHA256SUMS-Gecko.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.CHROMIUM_RUN != '' && 'Islet-Windows-x64-Dual' || 'Islet-Windows-x64-Gecko' }}
+          path: release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
