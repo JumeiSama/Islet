@@ -5,7 +5,7 @@
 ## 一次性准备
 
 - Windows x64、NTFS、支持长路径和符号链接的短英文工作目录。上游文档分别要求至少 40 GB 和 100 GB 空闲空间。双树加对象、工具缓存、打包及临时文件建议预留 400 GB 以上，内存 32–64 GB，另给 runner 临时卷留足打包空间。并发默认 8，可用 `--jobs 4` 降低峰值。全编可能耗时数小时至数十小时。
-- 安装原生 x64 Python 3.12、Git for Windows、curl.exe、tar.exe、Windows PowerShell。均应在运行账户的 PATH 中可用。用专门的干净账户，避免继承其他构建配置。普通 GitHub `windows-2022` 可运行下面的 Python 单测，完整双内核需自托管工具链和磁盘。
+- 安装原生 x64 Python 3.12、Git for Windows、curl.exe、tar.exe、Windows PowerShell。均应在运行账户的 PATH 中可用。用专门的干净账户，避免继承其他构建配置。普通 GitHub `windows-2022` 已成功构建 Gecko。Chromium 需 VS 2026，可使用专用主机或下述分段构建。
 - Gecko 使用 Firefox 162.0.1 官方归档，下载地址和 SHA-512 在 build.py。按源码 `docs/setup/windows_build.md` 配置 MozillaBuild 4.x、Rust MSVC x64、Visual C++ 和 x64 Redistributable 开发文件。按 `python/mach/docs/windows-usage-outside-mozillabuild.md` 配置原生 Python，加入 MozillaBuild 的 bin。先准备源码，再在同一账户的 MozillaBuild shell 中进入 `/d/ik/gecko/src` 执行 `./mach bootstrap --application-choice browser`，使用完整桌面编译工具链，保留脚本提供的 mozconfig。确保 clang-cl、WASI、cbindgen、NSIS 等上游工具可用。工作流假设上述环境已准备好。
 - Chromium 固定 162.0.8228.0，提交 `9f4260e1b9001cba8c27c9cc0a382a37884d1e24`。按该提交 `docs/windows_build_instructions.md` 安装 VS 2026 ≥18.0、C++ 桌面开发和 ATL/MFC、Windows 11 SDK 10.0.28000.2270、SDK Debugging Tools ≥10.0.26100.3323，另装 7-Zip 并将 7z.exe 加入 PATH。使用上游 C++20 工具链。首次在 cmd.exe 运行以下命令以初始化官方 depot_tools，后续定期人工更新。脚本只对子进程设置本地 VS 工具链和禁用 depot_tools 自动更新。
 
@@ -50,3 +50,9 @@ python -B Kernel/Windows/bundle.py --manager D:\input\Islet-Windows-x64.zip --ma
 ```
 
 合并前检查管理器、内核结构和随附源码补丁。移动到整包路径后复测内核启动截图，再调用管理器的独立环境自检。缺任一自定义内核启停记录、Mihomo 回环测试失败或内核文件发生变化均中止。输出独立 ZIP、验收报告和 SHA-256 清单，不创建标签或发布 Release。
+
+## Chromium 分段构建
+
+`windows-chromium.yml` 与 `windows-chromium-segment.yml` 使用临时的 Windows Server 2025 VS 2026 主机。第一段编译一小批对象，下一段只接受本次工作流前序作业输出的缓存摘要。每段重新同步指定提交，重新生成 GN 构建图，使用上游 Ninja 枚举实际目标，Siso 完成各批次并写回依赖状态。中间缓存只含目标文件和 Siso 元数据。缺失、损坏、没有进展或超出缓存预算均会终止操作。
+
+每轮最多九段，后续作业只在前段正常输出中间摘要时继续。临时主机的计时、工具链差异和重编译量仍可能影响构建。最后必须成功构建原生归档目标并执行浏览器验收。中间缓存不可当作发行包。只有 `Tested-Windows-x64-chromium` 可以交给整包工作流。该流程不公开 Release。

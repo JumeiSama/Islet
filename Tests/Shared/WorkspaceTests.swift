@@ -14,7 +14,9 @@ final class WorkspaceTests: XCTestCase {
          "homepage": "https://example.org/", "language": "zh-CN", "timezone": "Asia/Shanghai",
          "size": "1280x800", "proxyId": b, "theme": "dark", "cpu": 4,
          "blockWebGL": true, "blockRTC": true, "blockAudio": false, "blockLocation": true,
-         "blockNotifications": false, "blockOfflineAudio": true]
+         "blockNotifications": false, "blockOfflineAudio": true,
+         "blockCanvas": true, "blockWebGL2": false, "blockWebGPU": true, "blockMedia": true,
+         "blockPrompts": false, "blockRendererInfo": true, "blockDeviceMemory": false]
     }
 
     // 比较实际 JSON，避免不同平台对 NSDictionary 中 NSNumber 和 Bool
@@ -76,6 +78,24 @@ final class WorkspaceTests: XCTestCase {
             let result = try request(["action": "save", "profile": form])
             XCTAssertEqual(result.first?["browser"] as? String, browser)
             _ = try request(["action": "save", "profiles": result, "profile": ["name": " test "]], ok: false)
+        }
+    }
+
+    func testPrivacyDefaultsAndTemplateIsolation() throws {
+        for field in ["blockCanvas", "blockWebGL2", "blockWebGPU", "blockMedia",
+                      "blockPrompts", "blockRendererInfo", "blockDeviceMemory"] {
+            let old = try request(["action": "save", "profile": ["name": "旧环境"]])
+            XCTAssertEqual(old.first?[field] as? Bool, false)
+            let form: Object = ["name": "新模板", "browser": "IsletChromium", field: true]
+            let saved = try request(["action": "template", "profile": form])
+            XCTAssertEqual(saved.first?[field] as? Bool, true)
+            let items = try request(["action": "batch", "count": 2, "first": 1,
+                                     "profile": try XCTUnwrap(saved.first)])
+            XCTAssertEqual(items.compactMap { $0[field] as? Bool }, [true, true])
+            var edited = items[0]
+            edited[field] = false
+            let changed = try request(["action": "save", "profiles": items, "profile": edited])
+            XCTAssertEqual(changed.compactMap { $0[field] as? Bool }, [false, true])
         }
     }
 

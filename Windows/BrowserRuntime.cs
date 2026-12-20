@@ -395,7 +395,19 @@ internal sealed class BrowserRuntime : IDisposable
             if (p.Theme is "dark" or "light")
                 args.Add("--blink-settings=preferredColorScheme=" + (p.Theme == "dark" ? "0" : "1"));
             if (p.BlockWebGL) args.Add("--disable-webgl");
-            if (p.Browser == "IsletChromium" && p.BlockOfflineAudio) args.Add("--disable-blink-features=IsletOfflineAudio");
+            else if (p.BlockWebGL2) args.Add("--disable-webgl2");
+            if (p.BlockCanvas) args.Add("--disable-reading-from-canvas");
+            if (p.BlockPrompts) args.Add("--deny-permission-prompts");
+            if (p.Browser == "IsletChromium")
+            {
+                // Chromium 同名参数以后一个为准。合并成一个列表，防止后选项覆盖前选项。
+                // 这些开关只限制接口，不能用来指定设备型号、容量或音频输出值。
+                var features = new List<string>();
+                if (p.BlockRendererInfo) features.Add("IsletRendererInfo");
+                if (p.BlockDeviceMemory) features.Add("IsletDeviceMemory");
+                if (p.BlockOfflineAudio) features.Add("IsletOfflineAudio");
+                if (features.Count != 0) args.Add("--disable-blink-features=" + string.Join(",", features));
+            }
             if (p.BlockNotifications) args.Add("--disable-notifications");
             // Chromium 仅限制非代理 UDP，不能据此声称完全关闭 WebRTC。
             if (p.BlockRTC || port != null) args.Add("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
@@ -435,7 +447,15 @@ internal sealed class BrowserRuntime : IDisposable
         {
             ["webgl.disabled"] = p.BlockWebGL,
             ["webgl.enable-debug-renderer-info"] = false,
-            ["media.peerconnection.enabled"] = !p.BlockRTC && port == null,
+            // 媒体设备和 WebRTC 会共同影响 Gecko 中的设备访问权限，禁用媒体时同时
+            // 关闭两条访问路径。取消勾选后恢复由代理与 WebRTC 开关共同决定的状态。
+            ["media.peerconnection.enabled"] = !p.BlockRTC && !p.BlockMedia && port == null,
+            ["media.navigator.enabled"] = !p.BlockMedia,
+            ["dom.webgpu.enabled"] = !p.BlockWebGPU,
+            ["privacy.fingerprintingProtection"] = true,
+            ["privacy.fingerprintingProtection.overrides"] = p.BlockCanvas
+                ? "+CanvasImageExtractionPrompt,+CanvasExtractionBeforeUserInputIsBlocked,+CanvasExtractionFromThirdPartiesIsBlocked"
+                : "",
             ["dom.webaudio.enabled"] = !p.BlockAudio,
             ["geo.enabled"] = !p.BlockLocation,
             ["dom.webnotifications.enabled"] = !p.BlockNotifications,
@@ -580,7 +600,18 @@ internal sealed class BrowserRuntime : IDisposable
                 !prefs.Contains("network.dns.disablePrefetch\", true") || !prefs.Contains("network.prefetch-next\", false") ||
                 !prefs.Contains("islet.privacy.blockOfflineAudio\", true"))
                 throw new InvalidDataException("Gecko 代理重置或隐私设置自检失败。");
-            p = p with { Browser = "Edge" };
+            // 复用同一目录先限制再恢复，同时验证解除媒体限制不会残留旧偏好。
+            var basic = p with { Browser = "IsletGecko", BlockRTC = false };
+            Plan(basic with { BlockMedia = true, BlockWebGPU = true, BlockCanvas = true });
+            var limited = File.ReadAllText(js);
+            Plan(basic);
+            var restored = File.ReadAllText(js);
+            foreach (var key in new[] { "media.navigator.enabled", "media.peerconnection.enabled", "dom.webgpu.enabled" })
+                if (!limited.Contains(key + "\", false") || !restored.Contains(key + "\", true"))
+                    throw new InvalidDataException("Gecko 隐私偏好恢复失败。");
+            if (!limited.Contains("CanvasImageExtractionPrompt") || restored.Contains("CanvasImageExtractionPrompt"))
+                throw new InvalidDataException("Gecko 画布权限恢复失败。");
+            p = p with { Browser = "Edge", BlockDeviceMemory = true, BlockRendererInfo = true };
             var preferences = Path.Combine(CheckedDirectory(Path.Combine(temp, "Default")), "Preferences");
             File.WriteAllText(preferences, """{"profile":{"keep":"test"}}""");
             var edge = Plan(p, "edge://extensions/");
@@ -588,7 +619,7 @@ internal sealed class BrowserRuntime : IDisposable
                 edge.ArgumentList.Last() != "edge://extensions/" || edge.ArgumentList.Contains("--disable-background-networking") ||
                 !edge.ArgumentList.Contains("--accept-lang=zh-CN,zh") ||
                 !edge.ArgumentList.Contains("--blink-settings=preferredColorScheme=1") ||
-                edge.ArgumentList.Any(arg => arg.Contains("IsletOfflineAudio")) ||
+                edge.ArgumentList.Any(arg => arg.StartsWith("--disable-blink-features=")) ||
                 !File.ReadAllText(preferences).Contains("\"geolocation\":2"))
                 throw new InvalidDataException("Chromium 独立配置自检失败。");
             Plan(p with { BlockLocation = false });
@@ -598,8 +629,12 @@ internal sealed class BrowserRuntime : IDisposable
 
             var custom = p with { Browser = "IsletChromium", Theme = "dark", BlockLocation = false };
             var enabled = Plan(custom, "chrome://extensions/");
-            var disabled = Plan(custom with { BlockOfflineAudio = false }, InspectionPage);
-            if (enabled.ArgumentList.Count(arg => arg == "--disable-blink-features=IsletOfflineAudio") != 1 ||
+            var disabled = Plan(custom with { BlockOfflineAudio = false, BlockRendererInfo = false,
+                BlockDeviceMemory = false, BlockCanvas = true, BlockWebGL = false, BlockWebGL2 = true,
+                BlockPrompts = true }, InspectionPage);
+            if (enabled.ArgumentList.Count(arg => arg == "--disable-blink-features=IsletRendererInfo,IsletDeviceMemory,IsletOfflineAudio") != 1 ||
+                !disabled.ArgumentList.Contains("--disable-webgl2") || !disabled.ArgumentList.Contains("--deny-permission-prompts") ||
+                !disabled.ArgumentList.Contains("--disable-reading-from-canvas") ||
                 disabled.ArgumentList.Any(arg => arg.Contains("IsletOfflineAudio")) ||
                 !disabled.ArgumentList.Contains("--disable-background-networking") ||
                 !enabled.ArgumentList.Contains("--blink-settings=preferredColorScheme=0"))

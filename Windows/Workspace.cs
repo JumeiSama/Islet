@@ -24,6 +24,14 @@ internal sealed record Profile
     public bool BlockLocation { get; init; }
     public bool BlockNotifications { get; init; }
     public bool BlockOfflineAudio { get; init; }
+    // 新增限制在旧资料中缺省为 false，升级后不会意外阻止网站的正常权限请求。
+    public bool BlockCanvas { get; init; }
+    public bool BlockWebGL2 { get; init; }
+    public bool BlockWebGPU { get; init; }
+    public bool BlockMedia { get; init; }
+    public bool BlockPrompts { get; init; }
+    public bool BlockRendererInfo { get; init; }
+    public bool BlockDeviceMemory { get; init; }
 }
 
 internal static class Paths
@@ -125,10 +133,12 @@ internal sealed class Workspace
     public async Task SelfTestAsync()
     {
         if (!Paths.IsTest || await Bridge.Status(new {action="ping"})!="pong") throw new Exception("Bridge ping");
-        var p = new Profile {Name="测试模板",Browser="Edge",Group="示例",ProxyId="unshared",BlockWebGL=true};
+        var p = new Profile {Name="测试模板",Browser="Edge",Group="示例",ProxyId="unshared",BlockWebGL=true,BlockCanvas=true,BlockPrompts=true};
         await SaveTemplate(p);
         if (Templates.Single().ProxyId!="") throw new Exception("Template proxy isolation");
         await Change("batch",Templates[0],count:3);
+        if (new Workspace().Profiles.Any(item=>!item.BlockCanvas || !item.BlockPrompts))
+            throw new Exception("Template privacy round trip");
         var ids=Profiles.Take(2).Select(i=>i.Id).ToArray();
         await Change("edit",p with { Group="已修改" },ids,["group"]);
         if (new Workspace().Profiles.Count(i=>i.Group=="已修改")!=2) throw new Exception("Batch edit");

@@ -180,6 +180,7 @@ private extension String {
 private struct WorkspaceProfile: Codable {
     var id, name, group, browser, homepage, language, timezone, size, proxyId, theme: String
     var blockWebGL, blockRTC, blockAudio, blockLocation, blockNotifications, blockOfflineAudio: Bool
+    var blockCanvas, blockWebGL2, blockWebGPU, blockMedia, blockPrompts, blockRendererInfo, blockDeviceMemory: Bool
     var cpu: Int
 
     // Swift 自动生成的 CodingKeys 保留 .NET 的缩写大小写（如 blockWebGL）。
@@ -209,6 +210,14 @@ private struct WorkspaceProfile: Codable {
         blockLocation = try flag(.blockLocation)
         blockNotifications = try flag(.blockNotifications)
         blockOfflineAudio = try flag(.blockOfflineAudio)
+        // 老环境缺少的字段沿用关闭状态。模板与批量创建走同一套 Codable，避免漏项。
+        blockCanvas = try flag(.blockCanvas)
+        blockWebGL2 = try flag(.blockWebGL2)
+        blockWebGPU = try flag(.blockWebGPU)
+        blockMedia = try flag(.blockMedia)
+        blockPrompts = try flag(.blockPrompts)
+        blockRendererInfo = try flag(.blockRendererInfo)
+        blockDeviceMemory = try flag(.blockDeviceMemory)
         cpu = try values.decodeIfPresent(Int.self, forKey: .cpu) ?? 0
     }
 

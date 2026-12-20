@@ -1,6 +1,6 @@
 # Islet Windows x64 开发版
 
-WinUI 3 管理器使用 .NET 8 自包含部署。Swift 业务进程、Swift 运行库和 Mihomo 1.19.35 随管理器打包。Windows 版自编译内核仍待构建和验收，当前包需已有 Edge、Chrome、Firefox 或 Brave，首次默认环境使用 Edge。
+WinUI 3 管理器使用 .NET 8 自包含部署。Swift 业务进程、Swift 运行库和 Mihomo 1.19.35 随管理器打包。首次默认环境使用本机 Edge。独立管理器包需本机安装 Edge、Chrome、Firefox 或 Brave。带 Gecko 的整包还可在新建环境时选择 IsletGecko 162.0.1。各包均以实际随附的 Kernels 目录为准。
 
 ## 使用
 
@@ -11,6 +11,12 @@ WinUI 3 管理器使用 .NET 8 自包含部署。Swift 业务进程、Swift 运�
 5. 在「内核管理」查看安装状态。自编译包和签名更新源的制作方式见[构建说明](../Kernel/Windows/README.md)与[更新清单](KernelFeed.md)。本开发版未预置线上源。
 
 工作区位于 `%LOCALAPPDATA%\Islet`。环境列表保存在 workspace.json，代理凭据由当前 Windows 用户的 DPAPI 保护。移除环境保留本机浏览器目录。备份前先退出应用，勿将资料目录、节点库或订阅地址上传到仓库。程序未使用发布者证书签名。
+
+## 各内核的隐私设置
+
+- Firefox 与 IsletGecko 可限制画布读取、WebGL、WebGPU、媒体设备、WebRTC、定位、通知和 Web Audio。禁用媒体设备时也会关闭 WebRTC。IsletGecko 还可单独禁用离线音频，保留实时音频。
+- Chromium 系列可限制画布读取、WebGL 或 WebGL 2、权限提示、定位和通知，限制 WebRTC 时阻止非代理 UDP。只有自编译 IsletChromium 识别渲染器信息、内存接口和离线音频的独立禁用参数，仍待 Windows 成品验收。
+- 这些选项是浏览器接口限制。它们不会指定设备型号、容量或叠加音频噪声。切换选项后重新启动该环境生效。个别网站可能因依赖被限制的功能而无法运行。
 
 ## 构建与验收
 

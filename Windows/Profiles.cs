@@ -145,15 +145,31 @@ internal sealed partial class MainWindow
         var notices=Check("阻止通知",p.BlockNotifications);
         var audio=Check("禁用 Web Audio",p.BlockAudio);
         var offline=Check("禁用离线音频",p.BlockOfflineAudio);
+        var canvas=Check("限制画布读取",p.BlockCanvas);
+        var webgl2=Check("仅禁用 WebGL 2",p.BlockWebGL2);
+        var gpu=Check("禁用 WebGPU",p.BlockWebGPU);
+        var media=Check("禁用媒体设备",p.BlockMedia);
+        var prompts=Check("拒绝权限提示",p.BlockPrompts);
+        var renderer=Check("禁用渲染器信息",p.BlockRendererInfo);
+        var memory=Check("禁用内存接口",p.BlockDeviceMemory);
         var first=new NumberBox {Header="起始编号",Value=1,Minimum=1,Maximum=9999,Width=150};
         var amount=new NumberBox {Header="数量",Value=3,Minimum=1,Maximum=100,Width=150};
         var message=Muted("");
         void BrowserChanged(){
             var family=(string)browser.SelectedItem;
-            audio.IsEnabled=family is "Firefox" or "IsletGecko";
+            // 只显示所选内核有实际实现的控件。切换内核时保留未提交的选择，
+            // 最终保存时过滤不可用项，避免用户误以为系统浏览器支持定制开关。
+            bool gecko=family is "Firefox" or "IsletGecko";
+            audio.IsEnabled=gpu.IsEnabled=media.IsEnabled=gecko;
+            canvas.IsEnabled=true;
+            webgl2.IsEnabled=prompts.IsEnabled=!gecko;
+            renderer.IsEnabled=memory.IsEnabled=family=="IsletChromium";
             offline.IsEnabled=family is "IsletGecko" or "IsletChromium";
             message.Text=(kernels.Resolve(family)==null?"尚未安装该浏览器。可先保存配置。 ":"")+
-                (audio.IsEnabled?"WebRTC 限制会关闭媒体对等连接。":"WebRTC 限制非代理 UDP。浅色设置取决于系统。");
+                (gecko?"禁用媒体设备也会关闭 WebRTC。限制画布读取可能需要手动授权。":
+                    "WebRTC 限制非代理 UDP。拒绝权限提示会影响摄像头等功能。");
+            foreach (var option in new[]{audio,offline,webgl2,gpu,media,prompts,renderer,memory})
+                option.Visibility=option.IsEnabled?Visibility.Visible:Visibility.Collapsed;
         }
         browser.SelectionChanged+=(_,_)=>BrowserChanged();BrowserChanged();
         var panel=Column(9,name);
@@ -166,6 +182,9 @@ internal sealed partial class MainWindow
         panel.Children.Add(Line(graphics,rtc));
         panel.Children.Add(Line(geo,notices));
         panel.Children.Add(Line(audio,offline));
+        panel.Children.Add(Line(canvas,webgl2));
+        panel.Children.Add(Line(gpu,media,prompts));
+        panel.Children.Add(Line(renderer,memory));
         panel.Children.Add(message);
         if(template) panel.Children.Add(Muted("模板保留设置，新建时使用独立目录和系统网络。"));
         var dialog=Dialog(template?"保存环境模板":batch?"批量新建环境":p.Id==""?"新建环境":"编辑环境",
@@ -177,6 +196,11 @@ internal sealed partial class MainWindow
                 Theme=new[]{"system","light","dark"}[appearance.SelectedIndex],
                 BlockWebGL=graphics.IsChecked==true,BlockRTC=rtc.IsChecked==true,BlockLocation=geo.IsChecked==true,
                 BlockNotifications=notices.IsChecked==true,BlockAudio=audio.IsEnabled && audio.IsChecked==true,
+                BlockCanvas=canvas.IsChecked==true,BlockWebGL2=webgl2.IsEnabled && webgl2.IsChecked==true,
+                BlockWebGPU=gpu.IsEnabled && gpu.IsChecked==true,BlockMedia=media.IsEnabled && media.IsChecked==true,
+                BlockPrompts=prompts.IsEnabled && prompts.IsChecked==true,
+                BlockRendererInfo=renderer.IsEnabled && renderer.IsChecked==true,
+                BlockDeviceMemory=memory.IsEnabled && memory.IsChecked==true,
                 BlockOfflineAudio=offline.IsEnabled && offline.IsChecked==true };
             if(template) await store.SaveTemplate(value,replacing);
             else {
