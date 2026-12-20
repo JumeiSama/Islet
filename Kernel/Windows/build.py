@@ -73,7 +73,7 @@ def gecko(base, stage, jobs, prepare):
     if prepare:
         return
     env = dict(os.environ, MOZCONFIG=(src / "mozconfig").as_posix(),
-               MOZ_DISABLE_TELEMETRY="1", MOZ_NOSPAM="1")
+               MOZ_DISABLE_TELEMETRY="1", MOZ_NOSPAM="1", PYTHONUTF8="1")
     run(src, sys.executable, "mach", "build", "-j", str(jobs), env=env)
     run(src, sys.executable, "mach", "package", env=env)
     # mach package 使用 browser/installer/package-manifest.in 并写入 dist/firefox。

@@ -3,6 +3,8 @@ param([Parameter(Mandatory)][ValidateSet('gecko','chromium')][string]$Engine,
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $env:PYTHONUNBUFFERED = '1'
+# mach 在 bootstrap 结束时用 Python 默认编码重读 mozconfig，显式使用源码的 UTF-8。
+$env:PYTHONUTF8 = '1'
 # 安装工具只允许在一次性的 GitHub 托管 Windows 虚机运行，用户的工作机使用 README 的手动流程。
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Requires an ephemeral GitHub-hosted Windows runner'

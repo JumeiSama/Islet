@@ -1,11 +1,11 @@
-# 产品目录与 Firefox 分离，同时保留上游 Windows 清单引用的 firefox.exe。
+# Keep a distinct profile basename while preserving the upstream firefox.exe package layout.
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/../obj
 ac_add_options --enable-project=browser
 ac_add_options --target=x86_64-pc-windows-msvc
 ac_add_options --with-branding=browser/branding/unofficial
 ac_add_options --with-app-basename=IsletGecko
 ac_add_options --with-app-name=firefox
-# 由上游清单选出匹配的 VC 运行库，避免依赖开发机 PATH。
+# Include the VC runtime selected by the package manifest for machines without a compiler.
 ac_add_options --with-redist
 ac_add_options --disable-debug
 ac_add_options --disable-debug-symbols
