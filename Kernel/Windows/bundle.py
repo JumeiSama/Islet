@@ -100,7 +100,12 @@ def main():
             verify.accept(dest, engine)
             checks.append(page_check.check_audio(dest, engine))
         verify.write_manifest(app)
-        subprocess.run([app / "Islet.exe", "--self-test"], cwd=app, check=True, timeout=200)
+        # 自检过程有独立的应用日志。临时目录退出时会被清理，必须先抄出诊断信息。
+        try:
+            subprocess.run([app / "Islet.exe", "--self-test"], cwd=app, check=True, timeout=200)
+        finally:
+            if (app / "self-test.log").is_file():
+                print((app / "self-test.log").read_text(encoding="utf-8-sig"), flush=True)
         if verify.inventory(app) != json.loads((app / "sha256.json").read_text(encoding="utf-8")):
             raise ValueError("浏览器启动后内核目录有变化")
         report = app / "self-test.log"

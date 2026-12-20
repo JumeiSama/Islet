@@ -2,7 +2,7 @@ name: Windows manager and verified kernels
 on:
   push:
     branches: [codex/windows-port]
-    paths: ['.github/workflows/windows-integration.yml']
+    paths: ['.github/workflows/windows-integration.yml', 'Kernel/Windows/bundle.py', 'Kernel/Windows/page_check.py']
   workflow_dispatch:
 permissions:
   contents: read
