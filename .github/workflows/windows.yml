@@ -1,0 +1,35 @@
+name: Windows x64
+on:
+  push:
+    branches: [codex/windows-port, main]
+    paths: ['Windows/**', 'Sources/Shared/**', 'Sources/IsletBridge/**', 'Tests/Shared/**', 'Package.swift', '.github/workflows/windows.yml', 'Resources/KernelFeed.pub']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: bridge
+          key: swift-win-x64-6.3.2-v1-${{ hashFiles('Package.swift', 'Sources/IsletBridge/**', 'Sources/Shared/**', 'Tests/Shared/**', 'Windows/Bridge.ps1') }}
+      - uses: tryswift/setup-swift@8878a700c23da36ceec2cc4951e23013277683eb
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          swift-version: '6.3.2'
+          windows-minimal: 'true'
+      - name: Test and bundle Swift
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ./Windows/Bridge.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swift-win-x64
+          path: bridge/
+          if-no-files-found: error
+          retention-days: 3

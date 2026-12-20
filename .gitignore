@@ -7,3 +7,7 @@ dist/
 Site/*.zip
 __pycache__/
 *.pyc
+Windows/bin/
+Windows/obj/
+Windows/.vs/
+Windows/*.user
