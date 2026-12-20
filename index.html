@@ -11,272 +11,90 @@
 <meta property="og:url" content="https://jumeisama.github.io/Islet/">
 <meta property="og:type" content="website">
 <title>Islet 屿境浏览器 · Mac 多环境管理器</title>
-<link rel="icon" href="islet.svg" type="image/svg+xml">
-<style>
-/* 与原生界面共享海青色。官网和原生窗口均跟随系统外观，无需设置或远端资源。 */
-:root{
- color-scheme:light dark;
- --bg:#fff; --bg-grouped:#f2f6fa; --label:#11283a; --label-2:#455c70; --accent-text:#006f78;
- --accent-fill:#00757d; --separator:#dce5ea; --stage:#f6f8fb; --glow:#adcade66; --shine:#ffffffcc; --line:#b8c4d1;
- --shadow:0 28px 72px -16px #07344840,0 4px 16px #062f4517;
- font:100%/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-}
-@media(prefers-color-scheme:dark){
- :root{
- --bg:#08131e; --bg-grouped:#121f2d; --label:#eff5f8; --label-2:#b2c0cf; --accent-text:#68e4dc;
- --separator:#2f4353; --stage:#0f1928; --glow:#34577977; --shine:#adc9e122; --line:#50657b; --shadow:0 28px 72px -16px #000a,0 0 0 1px #ffffff25;
- }
-}
-*{box-sizing:border-box}
-html{scroll-padding-top:2rem}
-body,p,h1,h2,h3,figure{margin:0}
-body{background:var(--bg);color:var(--label);-webkit-font-smoothing:antialiased}
-a,button,summary{cursor:pointer;touch-action:manipulation}
-button,a{color:inherit;text-decoration:none;font:inherit;display:inline-flex;align-items:center;justify-content:center;gap:.5rem;min-height:44px;min-width:44px}
-button{border:none;background:none;padding:0}
-a:hover,summary:hover{color:var(--accent-text)}
-:focus-visible{outline:3px solid var(--accent-text);outline-offset:5px}
-svg{width:1.2em;height:1.2em;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.wrap{width:min(88%,70rem);margin-inline:auto}
-header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:5.25rem;position:relative;z-index:1}
-.wordmark{justify-self:start;gap:.63rem;white-space:nowrap}
-.wordmark img{width:2.35rem;height:2.35rem}
-.wordmark b{font-size:1.52rem;letter-spacing:-.04em;font-weight:730}
-.wordmark span{font-size:1rem;font-weight:600;letter-spacing:.01em}
-nav{display:flex;gap:2.5rem;font-size:.94rem;font-weight:500}
-.top-link{justify-self:end;font-weight:550;font-size:.94rem}
-.top-link svg{width:1em}
-#menu{display:none}
-/* 只在展示图后叠加斜向光带。标题和控件保持纯色表面，预览色板只换截图。 */
-.hero{position:relative;isolation:isolate;background:linear-gradient(180deg,var(--stage) 0%,var(--stage) 56%,var(--bg) 86%)}
-.hero:before{content:"";position:absolute;inset:0 0 auto 41%;height:clamp(36rem,53vw,55rem);z-index:-1;
- background:linear-gradient(150deg,transparent 20%,var(--glow) 47%,var(--shine) 47.2%,transparent 54%,var(--glow) 69%,var(--shine) 69.2%,transparent 78%),
- radial-gradient(ellipse at 60% 54%,var(--glow),transparent 74%);
- mask-image:linear-gradient(90deg,transparent,black 45%),linear-gradient(0deg,transparent,black 18%);mask-composite:intersect}
-header{border-bottom:1px solid var(--separator)}
-.top-link{border:1px solid var(--line);border-radius:2rem;padding:0 1.2rem;font-size:.91rem}
-.intro{display:grid;grid-template-columns:56% 44%;align-items:center;padding-block:clamp(1.5rem,2vw,2.75rem)}
-.pitch{padding:2rem 0}
-h1{font-size:clamp(3.25rem,5.1vw,5rem);line-height:1.13;letter-spacing:-.055em;font-weight:690;text-wrap:balance}
-.intro p{color:var(--label-2);font-size:clamp(1.08rem,1.32vw,1.25rem);margin:1.45rem 0 2rem;max-width:25em;line-height:1.75;text-wrap:balance}
-.main-action{display:flex;gap:1.4rem;align-items:center;flex-wrap:wrap;font-size:1.04rem;font-weight:560}
-.primary{background:var(--accent-fill);color:white;border-radius:.85rem;padding:.75rem 1.5rem;min-height:3.2rem}
-.primary:hover{box-shadow:0 5px 14px #001b3730;color:white}
-.main-action small{color:var(--label-2);font-size:.86rem;font-weight:450}
-.sculpture{position:relative;display:grid;place-items:center}
-.sculpture img{width:91%;max-width:28rem;aspect-ratio:1;display:block;filter:drop-shadow(0 14px 18px #0d27431a)}
-.sculpture:after{content:"";width:66%;height:5%;bottom:1%;position:absolute;border-radius:100%;
- background:radial-gradient(ellipse,#17314d42,transparent 70%);filter:blur(7px)}
-#workspace{padding-top:.7rem}
-.colors{display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;gap:1rem;flex-wrap:wrap}
-.colors strong{font-size:1.1rem;font-weight:600}
-.choices{display:flex;align-items:center}
-.choices output{font-size:.94rem;color:var(--label-2);margin-right:.95rem}
-.choices button{border-radius:50%}
-.choices button:before{content:"";display:block;width:1.48rem;height:1.48rem;border-radius:50%;background:var(--swatch);box-shadow:inset 0 0 0 1px #64748b42}
-.choices button[aria-pressed=true]:before{outline:2px solid var(--label);outline-offset:3px}
-.choices button:hover:before{outline:1px solid var(--label);outline-offset:3px}
-.window{position:relative;display:block;width:100%;border-radius:clamp(.6rem,1.45vw,1.4rem);box-shadow:var(--shadow);overflow:hidden}
-.window picture,.window img{display:block;width:100%;height:auto}
-.window:after{content:"";position:absolute;inset:0;box-shadow:inset 0 0 0 1px #34577421;border-radius:inherit;pointer-events:none}
-.lights{position:absolute;top:2.1%;left:1.55%;width:1.12%;aspect-ratio:1;border-radius:50%;background:#ff6059;box-shadow:1.8em 0 #ffbd44,3.6em 0 #28c840;font-size:min(.88vw,.7rem)}
-section{padding-block:7rem}
-h2{font-size:clamp(2.05rem,3.8vw,3.7rem);line-height:1.2;letter-spacing:-.045em;font-weight:700;text-wrap:balance}
-.features{display:grid;grid-template-columns:37% 57%;gap:6%;align-items:center}
-.details{margin-top:2.4rem}
-details{border-bottom:1px solid var(--separator)}
-summary{display:flex;list-style:none;align-items:center;gap:.75rem;padding:1.1rem 0;font-weight:580;font-size:1.15rem}
-summary::-webkit-details-marker{display:none}
-summary:after{content:"+";margin-left:auto;font-size:1.32rem;font-weight:400;line-height:1}
-[open] summary:after{content:"−"}
-details p{padding:0 0 1.35rem;font-size:1rem;color:var(--label-2);line-height:1.8}
-.details summary svg,.details [open] summary{color:var(--accent-text)}
-.detail-art{display:grid;place-items:center;aspect-ratio:1.04;border-radius:2rem;background:var(--bg-grouped);padding:9% 12%}
-.detail-art picture{width:100%}
-.detail-art img{display:block;width:100%;height:auto;border-radius:1rem;box-shadow:var(--shadow)}
-.faq{background:var(--bg-grouped)}
-.faq .wrap{max-width:48rem}
-.faq h2{margin-bottom:2.1rem}
-.get{text-align:center}
-.get img{width:5.7rem;display:block;margin:0 auto 1.8rem}
-.get p{color:var(--label-2);margin:1.2rem auto 1.8rem;text-wrap:balance}
-.get small{display:block;color:var(--label-2);margin-top:1.3rem;line-height:1.8}
-footer{border-top:1px solid var(--separator);color:var(--label-2);padding:1.45rem 0 max(1.45rem,env(safe-area-inset-bottom));font-size:.9rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
-@media(max-width:63rem){
- nav{gap:1.3rem}
- .intro p{max-width:22em}
- .main-action{gap:.75rem}
-}
-@media(max-width:54rem){
- header{grid-template-columns:1fr auto auto;min-height:4.4rem;gap:1rem}
- #menu{display:flex}
- nav{display:none;position:absolute;top:100%;width:100%;background:var(--bg);box-shadow:var(--shadow);border-radius:1rem;padding:.8rem}
- nav.open{display:grid;gap:.2rem}
- .features{display:flex;flex-direction:column;gap:2.4rem;align-items:stretch}
- .detail-art{padding:8% 13%}
- section{padding-block:4rem}
- h1{font-size:clamp(2.3rem,5.9vw,3.2rem)}
- .intro p{font-size:1rem}
-}
-@media(max-width:42rem){
- .wrap{width:90%}
- header{gap:.38rem}
- .wordmark{gap:.42rem}
- .wordmark img{width:2rem;height:2rem}
- .wordmark b{font-size:1.3rem}
- .wordmark span,.top-link{font-size:.875rem}
- .top-link{padding-inline:.7rem}
- /* 在字体放大时文字自行换行。图形占独立网格列，不会覆盖标题。 */
- .intro{grid-template-columns:70% 30%;padding:1.35rem 0 1.4rem}
- .pitch{display:contents}
- .pitch p,.pitch .main-action{grid-column:1/-1}
- h1{font-size:clamp(1.8rem,7.9vw,3.25rem);line-height:1.2}
- .intro p{font-size:1rem;margin:1rem 0 1.2rem;max-width:100%;text-wrap:balance}
- .sculpture{grid-column:2;grid-row:1;width:100%;max-width:8.4rem;justify-self:end}
- .sculpture img{width:100%}
- .main-action{gap:.95rem;font-size:.95rem}
- .primary{padding:.65rem 1.12rem;min-height:3rem}
- .main-action small{font-size:.8rem}
- .colors{gap:.25rem;margin-bottom:.65rem}
- .colors strong{font-size:1rem}
- .choices{width:100%;justify-content:space-between}
- .choices output{font-size:.85rem;margin-right:auto}
- .choices button:before{width:1.25rem;height:1.25rem}
- .details{margin-top:1.4rem}
- .detail-art{padding:7%;border-radius:1.3rem}
- summary{font-size:1.06rem}
-}
-@media(max-width:22rem){.wordmark span{display:none}.main-action{gap:.5rem}.choices{flex-wrap:wrap}.choices output{width:100%}}
-@media(prefers-reduced-motion:no-preference){
- html{scroll-behavior:smooth}
- .primary{transition:box-shadow .18s}
-}
-@media(prefers-contrast:more){:root{--label-2:var(--label);--separator:var(--label)}}
-</style>
+<link rel="icon" href="./assets/islet-D-QwRq0O.svg" type="image/svg+xml">
+  <script type="module" crossorigin src="./assets/index-CCEqN5oT.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CwJ_7v43.css">
 </head>
-<body>
-<svg style="display:none" aria-hidden="true"><defs>
-<symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></symbol>
-<symbol id="arrow" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></symbol>
-</defs></svg>
-<main>
-<div class="hero" id="overview">
-<header class="wrap">
- <a class="wordmark" href="#overview"><img src="islet.svg" alt=""><b>Islet</b><span>屿境浏览器</span></a>
- <nav id="links" aria-label="主导航"><a href="#overview">产品概览</a><a href="#workspace">工作区</a><a href="#features">功能介绍</a><a href="#faq">常见问题</a></nav>
- <a class="top-link" href="#get">获取 Islet <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
- <button aria-label="导航菜单" aria-controls="links" aria-expanded="false" id="menu"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></svg></button>
-</header>
-<div class="intro wrap">
- <div class="pitch">
-  <h1>多个浏览环境<br>一个工作台</h1>
-  <p>在 Mac 上集中管理多个项目。每个环境独立保存登录状态、浏览记录和代理设置。</p>
-  <div class="main-action">
-   <a class="primary" href="https://github.com/JumeiSama/Islet/releases/download/v0.7.0/Islet-macOS-arm64.zip" download><svg aria-hidden="true"><use href="#download"/></svg>下载 Mac 版</a>
-   <small>Apple 芯片 · macOS 14+</small>
-  </div>
- </div>
- <div class="sculpture"><img src="prism.png" alt="" fetchpriority="high"></div>
+<body id="overview">
+<a class="skip" href="#main">跳到主要内容</a>
+<div class="hero">
+  <header class="wrap">
+    <a class="brand" href="#overview"><img src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%201024%201024'%20width='1024'%20height='1024'%3e%3ctitle%3eIslet%20·%20graphite%3c/title%3e%3cdefs%3e%3clinearGradient%20id='tile'%20x1='0.21'%20y1='0'%20x2='0.76'%20y2='1'%3e%3cstop%20stop-color='%23303B50'/%3e%3cstop%20offset='1'%20stop-color='%230B1221'/%3e%3c/linearGradient%3e%3c/defs%3e%3cpath%20fill='url(%23tile)'%20d='M512%200C291%200%20180%200%2090%2090S0%20291%200%20512s0%20332%2090%20422%20201%2090%20422%2090%20332%200%20422-90%2090-201%2090-422%200-332-90-422S733%200%20512%200Z'/%3e%3cpath%20fill='%23FFFFFF'%20d='M222%20396%20Q222%20360%20257%20340%20L558%20166%20Q601%20141%20601%20191%20V310%20L222%20529Z'/%3e%3cpath%20fill='%23C2DBEB'%20d='M222%20594%20L802%20259%20V430%20L222%20765Z'/%3e%3cpath%20fill='%2376C4CB'%20d='M423%20714%20L802%20495%20V628%20Q802%20664%20767%20684%20L466%20858%20Q423%20883%20423%20833Z'/%3e%3c/svg%3e" width="38" height="38" alt=""><b>Islet</b><span>屿境浏览器</span></a>
+    <nav aria-label="主导航">
+      <a href="#workspace">工作区</a><a href="#features">功能</a><a href="#faq">常见问题</a><a href="#get">下载</a>
+    </nav>
+    <a class="source" href="https://github.com/JumeiSama/Islet">GitHub <span aria-hidden="true">↗</span></a>
+  </header>
+  <main id="main">
+    <section class="intro">
+      <a class="news" href="https://github.com/JumeiSama/Islet/releases/tag/v0.8.1-preview">
+        <span>0.8.1 预览版</span> 全新工作区 <span aria-hidden="true">→</span>
+      </a>
+      <h1>每个环境，自成一屿</h1>
+      <p>在 Mac 上为每个项目分开保存登录状态、浏览记录和网络设置。</p>
+      <div class="actions" id="actions">
+        <a class="plain-cta" href="#get">下载 Mac 版</a><a class="plain-cta" href="#workspace">体验工作区</a>
+      </div>
+      <small>Apple 芯片 · macOS 14 或更高版本</small>
+    </section>
+    <section id="workspace" aria-label="工作区预览">
+      <div class="frame">
+        <a id="full" href="./home.png" aria-label="查看工作区大图" target="_blank" rel="noopener">
+          <i class="lights" aria-hidden="true"></i>
+          <picture>
+            <source  media="(prefers-color-scheme: dark)" srcset="./home-dark.png">
+            <img  id="workspace-img" src="./home.png" alt="瓷白工作区，按组查看七个浏览器环境" fetchpriority="high" width="2240" height="1420">
+          </picture>
+        </a>
+      </div>
+      <div id="appearance"></div>
+      <p class="caption">点击窗口查看大图。截图使用演示数据，已开启「减少透明度」。</p>
+    </section>
+    <section class="wrap tour" id="features">
+      <div>
+        <p class="eyebrow">工作区导览</p>
+        <h2>分开浏览，集中管理</h2>
+        <div id="tour-controls"></div>
+        <div id="tour-copy" aria-live="polite">
+          <h3>为每个项目保留登录状态</h3>
+          <p>每个环境都有独立的浏览器目录。切换项目时，Cookie、历史记录与网站偏好各自保留。</p>
+        </div>
+      </div>
+      <div class="stage">
+        <a id="tour-link" href="./editor.png" target="_blank" rel="noopener">
+          <img  id="tour-shot" src="./editor.png" alt="编辑环境，选择浏览器、分组和网络出口" loading="lazy" width="1220" height="1260">
+        </a>
+      </div>
+    </section>
+    <section id="faq" class="wrap">
+      <h2>常见问题</h2>
+      <div>
+        <details><summary>选双内核版还是管理器？</summary>
+          <p>第一次使用可以下载双内核版，包含 IsletGecko 和 IsletChromium。已有 Google Chrome、Chromium、Brave、Microsoft Edge、Firefox 或 Firefox Developer Edition 时，可以只下载管理器。</p></details>
+        <details><summary>解压后怎样开始？</summary>
+          <p>双内核版请保留整个 Islet 文件夹，打开其中的 Islet.app。点击「新建环境」，输入名称，选择浏览器后保存。回到列表点击「启动」即可，首次使用可以保留系统网络。</p></details>
+        <details><summary>怎么更换工作区外观？</summary>
+          <p>点击侧栏底部的半圆图标，或进入「本机设置」选择外观。默认跟随系统，也可固定使用六种配色之一。上方的预览仅对本网页有效。</p></details>
+        <details><summary>环境数据保存在哪里？</summary>
+          <p>环境索引和浏览器目录保存在这台 Mac 上，可在「本机设置」中打开数据目录。浏览器的账号同步与网站数据传输取决于各自的设置。</p></details>
+        <details><summary>可以同步多个窗口的操作吗？</summary>
+          <p>授予 macOS 辅助功能权限后，可以一次或持续对齐多个窗口的尺寸。键盘输入、鼠标点击和网页操作不会转发到其他窗口。</p></details>
+      </div>
+    </section>
+    <section id="get">
+      <img src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%201024%201024'%20width='1024'%20height='1024'%3e%3ctitle%3eIslet%20·%20graphite%3c/title%3e%3cdefs%3e%3clinearGradient%20id='tile'%20x1='0.21'%20y1='0'%20x2='0.76'%20y2='1'%3e%3cstop%20stop-color='%23303B50'/%3e%3cstop%20offset='1'%20stop-color='%230B1221'/%3e%3c/linearGradient%3e%3c/defs%3e%3cpath%20fill='url(%23tile)'%20d='M512%200C291%200%20180%200%2090%2090S0%20291%200%20512s0%20332%2090%20422%20201%2090%20422%2090%20332%200%20422-90%2090-201%2090-422%200-332-90-422S733%200%20512%200Z'/%3e%3cpath%20fill='%23FFFFFF'%20d='M222%20396%20Q222%20360%20257%20340%20L558%20166%20Q601%20141%20601%20191%20V310%20L222%20529Z'/%3e%3cpath%20fill='%23C2DBEB'%20d='M222%20594%20L802%20259%20V430%20L222%20765Z'/%3e%3cpath%20fill='%2376C4CB'%20d='M423%20714%20L802%20495%20V628%20Q802%20664%20767%20684%20L466%20858%20Q423%20883%20423%20833Z'/%3e%3c/svg%3e" width="72" height="72" alt="" loading="lazy">
+      <h2>在 Mac 上使用 Islet</h2>
+      <p>0.8.1 预览版 · Apple 芯片 · macOS 14 或更高版本</p>
+      <div class="actions" id="downloads">
+        <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/download/v0.8.1-preview/Islet-Dual-macOS-arm64.zip">下载双内核版</a>
+        <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/download/v0.8.1-preview/Islet-macOS-arm64.zip">仅下载管理器</a>
+      </div>
+      <small>两个安装包均为本机签名，未经 Apple 公证。管理器独立包需自备浏览器。</small>
+      <div class="links"><a href="https://github.com/JumeiSama/Islet/releases/tag/v0.8.1-preview">发行说明与校验文件 ↗</a>
+        <a href="https://github.com/JumeiSama/Islet/releases/tag/v0.8.0">0.8.0 正式版 ↗</a></div>
+    </section>
+  </main>
 </div>
-<figure class="wrap" id="workspace">
- <figcaption class="colors">
-  <strong>工作区外观</strong>
-  <div class="choices" role="group" aria-label="切换工作区预览">
-   <output aria-live="polite">瓷白</output>
-   <button aria-label="瓷白" title="瓷白" data-src="home.png" style="--swatch:#fff"></button>
-   <button aria-label="石墨" title="石墨" data-src="home-dark.png" style="--swatch:#26303f"></button>
-   <button aria-label="雾蓝" title="雾蓝" data-src="home-blue.png" style="--swatch:#9eb7da"></button>
-   <button aria-label="松绿" title="松绿" data-src="home-sage.png" style="--swatch:#93baaa"></button>
-   <button aria-label="藤紫" title="藤紫" data-src="home-iris.png" style="--swatch:#b4a7d0"></button>
-   <button aria-label="砂金" title="砂金" data-src="home-sand.png" style="--swatch:#d7bb97"></button>
-  </div>
- </figcaption>
- <a class="window" href="home.png" aria-label="查看环境列表大图" target="_blank" rel="noopener">
-  <img src="home.png" width="2240" height="1420" fetchpriority="high" alt="屿境浏览器的环境列表，可按分组和状态筛选，查看每个环境的浏览器和网络出口">
-  <i aria-hidden="true" class="lights"></i>
- </a>
-</figure>
-</div>
-<section id="features" class="wrap features">
- <div>
-  <h2>按项目组织<br>浏览环境</h2>
-  <div class="details">
-   <details name="features" data-image="editor" open><summary><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M3 10h18M8 10v10"/></svg>独立的浏览环境</summary>
-    <p>工作和个人账号各用一个环境。每个环境有自己的 Cookie、历史记录和偏好。下次打开，继续使用原来的资料。</p>
-   </details>
-   <details name="features" data-image="network"><summary><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>按环境选择网络出口</summary>
-    <p>导入 Clash 配置或 HTTPS 订阅，检测节点后再绑定。需要对比不同地区的网站时，可以分别匹配时区和语言。没有绑定代理的环境使用系统网络。</p>
-   </details>
-   <details name="features" data-image="batch"><summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg>分组与批量管理</summary>
-    <p>按项目分组，一次创建最多 100 个环境。勾选多个已停止的环境，就能一起调整分组、首页或窗口尺寸。</p>
-   </details>
-  </div>
- </div>
- <div class="detail-art"><picture><source media="(prefers-color-scheme: dark)" srcset="editor-dark.png"><img src="editor.png" width="1220" height="1260" loading="lazy" alt="编辑环境窗口中的浏览器、分组和代理选项"></picture></div>
-</section>
-<section class="faq" id="faq">
- <div class="wrap">
-  <h2>常见问题</h2>
-  <details><summary>下载后如何开始使用？</summary><p>解压后打开 Islet.app，在「本机设置」检查已安装的浏览器。点击「新建环境」，填入名称并选择浏览器，保存后从列表启动。首次使用可以保留系统网络。</p></details>
-  <details><summary>如何切换工作区外观？</summary><p>在「本机设置」中选择工作区外观，也可以点击侧栏左下方的半圆图标。默认跟随系统。选择其他配色后，Islet 会在本机记住这项设置。</p></details>
-  <details><summary>支持哪些浏览器？</summary><p>管理器可启动本机安装的 Google Chrome、Chromium、Brave、Microsoft Edge、Firefox 和 Firefox Developer Edition。本页提供管理器独立包，不含浏览器内核。截图中的 IsletGecko 和 IsletChromium 需要另行安装。</p></details>
-  <details><summary>环境数据保存在哪里？</summary><p>环境索引和浏览器目录保存在当前 Mac 上，可在「本机设置」中打开数据目录。浏览器自身的账号同步和网站数据传输由各自的设置决定。</p></details>
-  <details><summary>可以同步多个窗口的操作吗？</summary><p>「窗口同步」可以一次或持续对齐多个浏览器的窗口尺寸，需要 macOS 辅助功能权限。键盘输入、鼠标点击和网页操作不会转发给其他窗口。</p></details>
- </div>
-</section>
-<section class="wrap get" id="get">
- <img src="islet.svg" alt="">
- <h2>在 Mac 上使用 Islet</h2>
- <p>适用于搭载 Apple 芯片并运行 macOS 14 或更高版本的 Mac。</p>
- <a class="primary" href="https://github.com/JumeiSama/Islet/releases/download/v0.7.0/Islet-macOS-arm64.zip" download><svg aria-hidden="true"><use href="#download"/></svg>下载 Mac 版</a>
- <small>0.7.0 · 管理器独立包 · 需自备浏览器<br>本机签名，未经 Apple 公证。<br><a href="https://github.com/JumeiSama/Islet/releases/tag/v0.7.0">发行说明与校验文件 ↗</a></small>
-</section>
-</main>
 <footer class="wrap"><span>Islet 屿境浏览器</span><a href="https://github.com/JumeiSama/Islet">GitHub ↗</a><a href="#overview">回到顶部 ↑</a></footer>
-<script>
-// 菜单只负责窄屏导航。锚点、下载与问答在没有脚本的情况下也可独立使用。
-const menu = document.querySelector('#menu'), links = document.querySelector('#links');
-function setMenu(open) {
-  links.classList.toggle('open',open);
-  menu.setAttribute('aria-expanded',String(open));
-}
-menu.addEventListener('click',()=>setMenu(!links.classList.contains('open')));
-document.addEventListener('click',event=>{if(!menu.contains(event.target)) setMenu(false)});
-document.addEventListener('keydown',event=>{
-  if(event.key==='Escape' && links.classList.contains('open')){setMenu(false);menu.focus()}
-});
-// 同一组原生窗口分别渲染日夜外观。更换图片时同步替代文本，读屏用户也能获知当前示例。
-const feature = document.querySelector('.detail-art');
-for (const panel of document.querySelectorAll('[data-image]')) {
-  panel.addEventListener('toggle',()=>{
-    if(!panel.open) return;
-    const name = panel.dataset.image;
-    const shot = feature.querySelector('img');
-    feature.querySelector('source').srcset=name+'-dark.png';
-    shot.src=name+'.png';
-    shot.alt=panel.querySelector('summary').textContent+'的设置示例';
-  });
-}
-// 色板用于对照六张原生截图，不改变网页按钮的主题或本机应用偏好。
-// 未手动选择时跟随系统，选择之后保持当前预览，避免切换窗口后丢失对比对象。
-const preview = document.querySelector('.window');
-const swatches = [...document.querySelectorAll('[data-src]')];
-const system = matchMedia('(prefers-color-scheme: dark)');
-let selected;
-function showAppearance() {
-  const current = selected || swatches[system.matches ? 1 : 0];
-  for (const item of swatches) item.setAttribute('aria-pressed',String(item===current));
-  const name=current.getAttribute('aria-label');
-  document.querySelector('output').textContent=name;
-  preview.href=current.dataset.src;
-  preview.setAttribute('aria-label','查看'+name+'工作区大图');
-  preview.querySelector('img').src=current.dataset.src;
-}
-for(const swatch of swatches){
-  swatch.addEventListener('click',()=>{selected=swatch;showAppearance()});
-}
-system.addEventListener('change',showAppearance);
-showAppearance();
-</script>
 </body>
 </html>
