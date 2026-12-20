@@ -1,0 +1,93 @@
+name: Windows Chromium incremental build
+on:
+  push:
+    branches: [codex/windows-port]
+    paths: ['.github/workflows/windows-chromium.yml', '.github/workflows/windows-chromium-segment.yml', 'Kernel/Windows/stages.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: windows-incremental-chromium
+  cancel-in-progress: false
+
+# 每一段只接受直接前序作业提供的摘要。达到上限仍无浏览器时，工作流必须报告失败。
+jobs:
+  part1:
+    uses: ./.github/workflows/windows-chromium-segment.yml
+    with:
+      part: 1
+  part2:
+    needs: part1
+    if: needs.part1.outputs.digest != ''
+    uses: ./.github/workflows/windows-chromium-segment.yml
+    with:
+      part: 2
+      digest: ${{ needs.part1.outputs.digest }}
+      remaining: ${{ needs.part1.outputs.remaining }}
+  part3:
+    needs: part2
+    if: needs.part2.outputs.digest != ''
+    uses: ./.github/workflows/windows-chromium-segment.yml
+    with:
+      part: 3
+      digest: ${{ needs.part2.outputs.digest }}
+      remaining: ${{ needs.part2.outputs.remaining }}
+  part4:
+    needs: part3
+    if: needs.part3.outputs.digest != ''
+    uses: ./.github/workflows/windows-chromium-segment.yml
+    with:
+      part: 4
+      digest: ${{ needs.part3.outputs.digest }}
+      remaining: ${{ needs.part3.outputs.remaining }}
+  part5:
+    needs: part4
+    if: needs.part4.outputs.digest != ''
+    uses: ./.github/workflows/windows-chromium-segment.yml
+    with:
+      part: 5
+      digest: ${{ needs.part4.outputs.digest }}
+      remaining: ${{ needs.part4.outputs.remaining }}
+  part6:
+    needs: part5
+    if: needs.part5.outputs.digest != ''
+    uses: ./.github/workflows/windows-chromium-segment.yml
+    with:
+      part: 6
+      digest: ${{ needs.part5.outputs.digest }}
+      remaining: ${{ needs.part5.outputs.remaining }}
+  part7:
+    needs: part6
+    if: needs.part6.outputs.digest != ''
+    uses: ./.github/workflows/windows-chromium-segment.yml
+    with:
+      part: 7
+      digest: ${{ needs.part6.outputs.digest }}
+      remaining: ${{ needs.part6.outputs.remaining }}
+  part8:
+    needs: part7
+    if: needs.part7.outputs.digest != ''
+    uses: ./.github/workflows/windows-chromium-segment.yml
+    with:
+      part: 8
+      digest: ${{ needs.part7.outputs.digest }}
+      remaining: ${{ needs.part7.outputs.remaining }}
+  part9:
+    needs: part8
+    if: needs.part8.outputs.digest != ''
+    uses: ./.github/workflows/windows-chromium-segment.yml
+    with:
+      part: 9
+      digest: ${{ needs.part8.outputs.digest }}
+      remaining: ${{ needs.part8.outputs.remaining }}
+  verify:
+    if: always()
+    needs: [part1, part2, part3, part4, part5, part6, part7, part8, part9]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require an accepted browser, not just checkpoints
+        env:
+          COMPLETE: ${{ contains(needs.*.outputs.complete, 'yes') }}
+        run: test "$COMPLETE" = true

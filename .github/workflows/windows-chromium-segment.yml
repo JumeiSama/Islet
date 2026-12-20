@@ -1,0 +1,110 @@
+name: Compile a bounded part of Windows Chromium
+on:
+  workflow_call:
+    inputs:
+      part:
+        type: number
+        required: true
+      digest:
+        type: string
+        default: ''
+      remaining:
+        type: string
+        default: ''
+    outputs:
+      digest:
+        value: ${{ jobs.compile.outputs.digest }}
+      remaining:
+        value: ${{ jobs.compile.outputs.remaining }}
+      complete:
+        value: ${{ jobs.compile.outputs.complete }}
+
+jobs:
+  compile:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 355
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      remaining: ${{ steps.build.outputs.remaining }}
+      complete: ${{ steps.build.outputs.complete }}
+    env:
+      PYTHONUTF8: '1'
+      PREVIOUS_DIGEST: ${{ inputs.digest }}
+      PREVIOUS_REMAINING: ${{ inputs.remaining }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: Kernel/Windows
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate stage configuration and package tests
+        run: |
+          if (${{ inputs.part }} -gt 1 -and !$env:PREVIOUS_DIGEST) { throw 'Missing previous checkpoint' }
+          python -B Kernel/Windows/test_windows.py
+      - if: inputs.digest != ''
+        uses: actions/cache/restore@v4
+        with:
+          key: islet-obj-${{ github.run_id }}-${{ inputs.digest }}
+          path: islet-progress.7z
+          fail-on-cache-miss: true
+      - name: Set up verified SDK
+        run: ./Kernel/Windows/Hosted.ps1 -Engine chromium -Phase setup
+      - name: Compile batches or finish and smoke-test Chromium
+        id: build
+        env:
+          ISLET_CHROMIUM_STAGED: '1'
+        run: |
+          python -B Kernel/Windows/build.py --work D:\ik --output D:\islet-result --engine chromium --jobs 4
+          if ($LASTEXITCODE) { throw 'Compilation or launch failed' }
+          if (Test-Path D:\islet-result) {
+            python -B Kernel/Windows/verify.py D:\islet-result --engine chromium --static
+            if ($LASTEXITCODE) { throw 'Static tests failed' }
+            'complete=yes' >> $env:GITHUB_OUTPUT
+          } elseif (!(Test-Path islet-progress.7z)) { throw 'Missing build result' }
+      - if: steps.build.outputs.complete != 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          if (!$env:DIGEST -or $env:DIGEST -eq $env:PREVIOUS_DIGEST) { throw 'Invalid progress digest' }
+          $size = gh api "repos/$env:GITHUB_REPOSITORY/actions/cache/usage" --jq '.active_caches_size_in_bytes'
+          if ($LASTEXITCODE -or !$size -or [long]$size + (Get-Item islet-progress.7z).Length -gt 9800MB) { throw 'Cache budget exceeded' }
+      - if: steps.build.outputs.complete != 'yes'
+        uses: actions/cache/save@v4
+        with:
+          key: islet-obj-${{ github.run_id }}-${{ steps.build.outputs.digest }}
+          path: islet-progress.7z
+      - if: steps.build.outputs.complete == 'yes'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tested-Windows-x64-chromium
+          path: D:/islet-result
+          if-no-files-found: error
+          retention-days: 7
+  # 清理权限独立于编译机。只删除同一工作流生成且已由下一段接替的旧缓存。
+  retire:
+    needs: compile
+    if: inputs.digest != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OLD: ${{ inputs.digest }}
+      NEW: ${{ needs.compile.outputs.digest }}
+      COMPLETE: ${{ needs.compile.outputs.complete }}
+    steps:
+      - name: Retire previous stage after confirming successor
+        run: |
+          set -eu
+          [[ "$OLD" =~ ^[0-9a-f]{64}$ ]]
+          if [[ "$COMPLETE" != yes ]]; then
+            [[ "$NEW" =~ ^[0-9a-f]{64}$ ]]
+            gh cache list -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "islet-obj-$GITHUB_RUN_ID-$NEW" --json key --jq '.[].key' | grep -Fx "islet-obj-$GITHUB_RUN_ID-$NEW"
+          fi
+          gh cache delete -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" "islet-obj-$GITHUB_RUN_ID-$OLD"

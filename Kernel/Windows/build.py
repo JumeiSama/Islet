@@ -108,8 +108,13 @@ def chromium(base, stage, jobs, prepare):
     (src / out).mkdir(parents=True, exist_ok=True)
     config(src / out / "args.gn", "args.gn")
     run(src, tools / "gn.bat", "gen", out, "--fail-on-unused-args", env=env)
-    run(src, tools / "autoninja.bat", "-C", out, "-j", str(jobs),
-        "chrome/installer/mini_installer:mini_installer_archive", env=env)
+    command = [tools / "autoninja.bat", "-C", out, "-j", str(jobs)]
+    if env.get("ISLET_CHROMIUM_STAGED") == "1":
+        import stages
+        if not stages.compile_batches(src, out, env, command):
+            return None
+    else:
+        run(src, *command, "chrome/installer/mini_installer:mini_installer_archive", env=env)
     # chrome.7z 内的 Chrome-bin 是可移动的版本程序集。保留 manifest 和版本子目录。
     with tempfile.TemporaryDirectory(dir=stage.parent) as tmp:
         run(src, "7z.exe", "x", "-y", "-o" + tmp, src / out / "chrome.7z")
@@ -154,12 +159,19 @@ def main():
             src = builder(base, stage, args.jobs, args.prepare)
             if args.prepare:
                 continue
+            if engine == "chromium" and src is None:
+                # 中间作业只输出可续编缓存，绝不创建通过验收的输出目录。
+                if args.engine != "chromium":
+                    raise RuntimeError("分段续编只能单独构建 Chromium")
+                return
             notice = stage / "IsletSource"
             notice.mkdir()
             shutil.copyfile(src / "LICENSE", notice / "LICENSE")
             for file in ("build.py", "verify.py", "README.md", engine + ".patch",
                          "mozconfig" if engine == "gecko" else "args.gn"):
                 shutil.copyfile(HERE / file, notice / file)
+            if engine == "chromium":
+                shutil.copyfile(HERE / "stages.py", notice / "stages.py")
             verify.accept(stage, engine)
         if not args.prepare:
             verify.write_manifest(release)

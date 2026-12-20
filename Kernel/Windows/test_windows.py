@@ -7,6 +7,8 @@ import build
 import bundle
 from zipfile import ZipFile
 import verify
+import stages
+from unittest import mock
 
 
 class PackageTests(unittest.TestCase):
@@ -73,6 +75,38 @@ class PackageTests(unittest.TestCase):
             for value in (original, bundle.digest(archive)):
                 with self.assertRaises(ValueError):
                     bundle.check_manager(archive, value)
+
+    def test_staged_objects(self):
+        # 目标图包含不同的引号和路径格式。不要执行来自命令行的字符串，
+        # 只允许常规 .obj 路径出现在新生成的 phony 目标中。
+        commands = [rb'clang-cl /Fo"obj\base\main.obj" /c main.cc',
+                    b'clang-cl /Foobj/base/main.obj', b'link /OUT:chrome.exe',
+                    b'clang-cl /Foobj/a+1/x.obj /c x.cc', b'clang-cl /Fo../other.obj']
+        self.assertEqual(stages.objects(commands), ["obj/base/main.obj", "obj/a+1/x.obj"])
+        with self.assertRaises(ValueError):
+            stages.objects([b'clang-cl /Foobj/../other.obj'])
+
+    def test_checkpoint_is_not_a_browser(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            out = root / "out"
+            (out / "obj").mkdir(parents=True)
+            env = {"GITHUB_WORKSPACE": directory}
+            def compile_step(*args, **kwargs):
+                (out / "obj/x.obj").write_bytes(b"fixture")
+            with mock.patch.dict(stages.os.environ, env), \
+                    mock.patch.object(stages, "plan", return_value=["obj/x.obj"]), \
+                    mock.patch.object(stages, "checkpoint") as save, \
+                    mock.patch.object(stages.subprocess, "run", side_effect=compile_step) as run:
+                self.assertFalse(stages.compile_batches(root, "out", {}, ["builder"]))
+                self.assertEqual(run.call_count, 1)
+                self.assertNotIn(stages.TARGET, run.call_args.args[0])
+                save.assert_called_once()
+                # 摘要错误时应在解压之前退出，不能把不匹配对象链接进浏览器。
+                (root / stages.ARCHIVE).write_bytes(b"other")
+                with self.assertRaises(ValueError):
+                    stages.compile_batches(root, "out", {"PREVIOUS_DIGEST": "0" * 64}, ["builder"])
+                self.assertEqual(run.call_count, 1)
 
     def test_pins(self):
         self.assertEqual(len(bytes.fromhex(build.SHA512)), 64)
