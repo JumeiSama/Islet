@@ -78,6 +78,14 @@ with tempfile.TemporaryDirectory(prefix='islet-package-') as temp:
         subprocess.run(['codesign','--verify','--strict','--deep',root/app],check=True)
         result['versions'][app] = plistlib.loads((root/app/'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
     assert result['versions']['Islet.app'] == '0.8.0'
+    # 直接检查解压后的 Mach-O，防止错误地把高版本编译机生成的旧应用装入发行包。
+    # 同时检查声明和实际目标，使验收报告能反映用户拿到的管理器最低系统要求。
+    manager = root/'Islet.app/Contents'
+    declared = plistlib.loads((manager/'Info.plist').read_bytes())['LSMinimumSystemVersion']
+    build = subprocess.check_output(['xcrun','vtool','-show-build',manager/'MacOS/Islet'],text=True)
+    minimum = [line.split()[1] for line in build.splitlines() if line.strip().startswith('minos ')]
+    assert minimum == [declared] and declared == '14.0', (minimum,declared)
+    result['managerMinimumMacOS'] = declared
     assert (root/'Islet.app/Contents/Resources/KernelFeed.pub').read_bytes() == (project/'Resources/KernelFeed.pub').read_bytes()
     assert any('签名安装' in line and 'IsletGecko' in line for line in tests)
     if dual:
