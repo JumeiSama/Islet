@@ -24,5 +24,8 @@ cp .build/{theme-settings,proxies-dark}.png Design/Preview/
 cp .build/home.png docs/环境列表.png
 cp .build/proxies.png docs/代理池.png
 cp .build/addons.png docs/扩展中心.png
+cp .build/templates.png docs/环境模板.png
+cp .build/engines.png docs/内核管理.png
+cp .build/deployment.png docs/扩展部署.png
 cp .build/windows.png docs/窗口同步.png
 cp .build/batch.png docs/批量管理.png

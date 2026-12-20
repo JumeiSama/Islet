@@ -12,13 +12,13 @@ dist.mkdir(exist_ok=True)
 
 # 源码采用明确的文件清单，不打入日志、浏览器数据、代理缓存和编译中间文件。
 with ZipFile(dist / "Islet-source.zip", "w", ZIP_DEFLATED) as source:
-    for name in ("README.md", ".gitignore", "Resources", "Sources", "Tests", "docs",
-                 "examples", "licenses", "scripts", "Kernel"):
+    for name in ("README.md", "Package.swift", ".gitignore", "Resources", "Sources", "Tests", "docs",
+                 "examples", "licenses", "scripts", "Kernel", "Design", "Site"):
         path = Path(name)
         for item in sorted(path.rglob("*")) if path.is_dir() else [path]:
             if item.is_symlink() or not item.is_file() or "__pycache__" in item.parts:
                 continue
-            if item.name != ".DS_Store" and item.suffix != ".pyc":
+            if item.name != ".DS_Store" and item.suffix.lower() not in {".pyc", ".zip", ".dmg", ".p12", ".key"}:
                 source.write(item, Path("Islet") / item)
 
 # 保留原来的管理器独立包。完整版使用 ditto 保持 macOS 包结构和权限，
@@ -45,6 +45,7 @@ with tempfile.TemporaryDirectory(prefix="islet-release-") as temp:
     run("ditto", "--norsrc", "docs/Gecko-QA.md", folder / "Gecko-QA/README.md")
     run("ditto", "--norsrc", "docs/AdsPower功能对比.md", folder / "AdsPower功能对比.md")
     run("ditto", "--norsrc", dist / "Islet-source.zip", folder / "Islet-source.zip")
+    run("ditto", "--norsrc", "docs/版本与部署.md", folder / "版本与部署.md")
     run("ditto", "--norsrc", "docs/IsletGecko.md", folder / "IsletGecko.md")
     run("ditto", "-c", "-k", "--norsrc", "--keepParent", folder,
         dist / name)

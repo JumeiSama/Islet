@@ -34,6 +34,17 @@ struct Render {
         for (i,key) in [105,47,168,98,177,30,242].enumerated() {
             library.profiles[i].id = UUID(uuidString:String(format:"%02X",key)+"000000-0000-4000-8000-000000000000")!
         }
+        library.templates = [try EnvironmentTemplate("设计工作区",source:library.profiles[0]),
+                             try EnvironmentTemplate("本地化测试",source:library.profiles[1])]
+        library.addonBookmarks = [AddonBookmark(label:"测试扩展",code:String(repeating:"a",count:32),gecko:false)]
+        // 演示资料有两个版本，便于在预览中核对版本不足与已达标的状态。
+        let example = library.addonBookmarks![0]
+        let demoProfiles = [library.profiles[1].id,library.profiles[4].id]
+        library.deployments = [AddonDeployment(id:example.id,targets:Set(demoProfiles),minimum:"1.10",
+                                               identifier:example.code,pending:[],previousMinimums:["1.9"])]
+        let samples = [demoProfiles[0]:[LocalAddon(name:example.label,version:"1.9",state:"本地文件",identifier:example.code)],
+                       demoProfiles[1]:[LocalAddon(name:example.label,version:"1.12",state:"本地文件",identifier:example.code)],
+                       library.profiles[6].id:[]]
         try storage.save(library)
         let store = try Store(storage:storage,binary:URL(fileURLWithPath:".build/deps/mihomo"))
         store.previewRunning([library.profiles[0].id,library.profiles[3].id])
@@ -56,11 +67,14 @@ struct Render {
             app.appearance = NSAppearance(named:mode)
             let size = NSSize(width:1120,height:710)
             try record(RootView(store:store),size,".build/home\(suffix).png")
+            try record(RootView(store:store,page:.templates),size,".build/templates\(suffix).png")
+            try record(RootView(store:store,page:.engines),size,".build/engines\(suffix).png")
+            try record(DeploymentForm(store:store,rows:samples).frame(maxHeight:.infinity).background(Color.surface),NSSize(width:590,height:510),".build/deployment\(suffix).png")
             try record(RootView(store:store,page:.proxies),size,".build/proxies\(suffix).png")
             try record(EditProfile(store:store,profile:library.profiles[1]),
                        NSSize(width:610,height:630),".build/editor\(suffix).png")
             try record(BatchEditor(store:store).background(Color.surface),
-                       NSSize(width:560,height:460),".build/batch\(suffix).png")
+                       NSSize(width:560,height:530),".build/batch\(suffix).png")
             try record(EditProfile(store:store,profile:library.profiles[1],section:3),
                        NSSize(width:610,height:630),".build/network\(suffix).png")
             try record(RootView(store:store),NSSize(width:1000,height:620),".build/compact\(suffix).png")

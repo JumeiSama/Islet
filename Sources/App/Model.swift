@@ -196,6 +196,11 @@ struct Library: Codable {
     // 扩展收藏仅含名称、商店标识和引擎类型。可选字段兼容旧资料库，
     // 浏览器本身仍负责安装授权和更新，不把扩展代码存进用户索引。
     var addonBookmarks: [AddonBookmark]?
+    var templates:[EnvironmentTemplate]?
+    var deployments:[AddonDeployment]?
+    var engines:[String:KernelTrack]?
+    var localFeed:String?
+    var remoteFeed:String?
     func node(_ id: UUID?) -> SavedNode? { nodes.first { $0.id == id } }
 
     // 仅去掉完全相同的节点；同名但密码或协议改变时新增一条，不悄悄更换环境的出口。

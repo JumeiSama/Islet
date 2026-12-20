@@ -37,11 +37,11 @@ struct EditProfile: View {
                         TextField("分组",text:$profile.group,prompt:Text("未分组"))
                         Picker("浏览器",selection:$profile.browser) {
                             ForEach(Browser.allCases,id:\.self) { b in
-                                Text(b.rawValue + (b.binary == nil ? " · 未安装" : "")).tag(b)
+                                Text(b.rawValue + (store.binaryFor(b) == nil ? " · 未安装" : "")).tag(b)
                             }
                         }.disabled(isExisting && FileManager.default.fileExists(atPath:store.storage.browserData(profile.id).path))
                         if profile.browser == .isletGecko {
-                            Text("本机开发版 · 无自动更新。请将 IsletGecko.app 与管理器放在同一目录。")
+                            Text("可在「内核管理」更新版本，或使用与管理器同目录的 IsletGecko.app。")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         if profile.browser == .isletChromium {

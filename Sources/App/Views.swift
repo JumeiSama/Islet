@@ -139,9 +139,11 @@ private struct ProfileBadge:View {
 }
 
 enum Page: String, CaseIterable {
-    case profiles = "浏览器环境", proxies = "代理池", addons = "扩展中心", windows = "窗口同步", about = "本机设置"
+    case profiles = "浏览器环境", templates = "环境模板", engines = "内核管理", proxies = "代理池", addons = "扩展中心", windows = "窗口同步", about = "本机设置"
     var icon: String {
         switch self {
+        case .templates: "square.on.square"
+        case .engines: "shippingbox"
         case .profiles: "square.grid.2x2"
         case .proxies: "point.3.connected.trianglepath.dotted"
         case .addons: "puzzlepiece.extension"
@@ -164,6 +166,7 @@ struct RootView: View {
     @FocusState private var searching:Bool
     @State private var filtering = 0
     @State private var editing: Profile?
+    @State private var creatingTemplate:Profile?
     @State private var editorTab = 0
     @State private var batching = false
     @State private var importing = false
@@ -186,6 +189,8 @@ struct RootView: View {
                 if let text = store.notice { notice(text) }
                 switch page {
                 case .profiles: profiles
+                case .templates: TemplateCenter(store:store,editing:$editing)
+                case .engines: EngineCenter(store:store)
                 case .proxies: proxies
                 case .addons: ExtensionCenter(store:store)
                 case .windows: WindowPanel(store:store)
@@ -209,6 +214,7 @@ struct RootView: View {
         .sheet(item:$editing,onDismiss:{ editorTab = 0 }) { p in
             EditProfile(store:store,profile:p,section:editorTab)
         }
+        .sheet(item:$creatingTemplate) { p in TemplateForm(store:store,source:p,name:p.name) }
         .sheet(isPresented:$batching) { BatchEditor(store:store,selected:selection) }
         .sheet(isPresented:$importing) { ImportView(store:store) }
         .alert("未完成操作",isPresented:Binding(get:{ store.error != nil },set:{ if !$0 { store.error = nil } })) {
@@ -321,7 +327,9 @@ struct RootView: View {
                 Text(group.map { $0.isEmpty ? "未分组" : $0 } ?? page.rawValue)
                     .font(.system(size:23,weight:.bold)).lineLimit(1)
                 if page != .profiles {
-                    Text(page == .addons ? "跨环境查看本地清单，按环境打开官方商店与扩展管理页。" :
+                    Text(page == .templates ? "从已有环境保存设置，用于新建、批量创建或更新同类环境。" :
+                    page == .engines ? "管理自编译浏览器版本，不改动系统浏览器或独立 QA 内核。" :
+                    page == .addons ? "跨环境查看本地清单，按环境打开官方商店与扩展管理页。" :
                     page == .windows ? "让其他环境跟随主窗口尺寸，不转发键盘、鼠标或网页操作。" :
                     (page == .proxies ? "导入 Clash 节点，然后为每个环境单独选择出口。" : "检查浏览器、代理内核与本机数据位置。"))
                     .foregroundStyle(Color.secondaryInk)
@@ -482,6 +490,7 @@ struct RootView: View {
                     Button("启动并检测指纹") { Task { await store.start(p,inspect:true) } }.disabled(state != nil)
                     Button("编辑环境") { editing = p }.disabled(state != nil)
                     Button("内核测试…") { editorTab = 5; editing = p }.disabled(state != nil)
+                    Button("存为模板…") { creatingTemplate = p }
                     Button("复制配置（不复制数据）") {
                         var copy = p
                         copy.id = UUID(); copy.name += " 副本"; copy.updated = nil
@@ -608,9 +617,9 @@ struct RootView: View {
                 ForEach(Browser.allCases,id:\.self) { browser in
                     HStack {
                         Image(systemName:"globe")
-                        Text(browser == .isletGecko ? "IsletGecko（自编译，无自动更新）" : browser.rawValue)
+                        Text(browser == .isletGecko ? "IsletGecko（自编译）" : browser.rawValue)
                         Spacer()
-                        Text(browser.binary == nil ? "未安装" : "已检测到").foregroundStyle(browser.binary == nil ? Color.secondaryInk : .sea)
+                        Text(store.binaryFor(browser) == nil ? "未安装" : "已检测到").foregroundStyle(store.binaryFor(browser) == nil ? Color.secondaryInk : .sea)
                     }
                 }
                 Divider()
@@ -624,7 +633,7 @@ struct RootView: View {
                     }
                 }
                 Divider()
-                Text("Islet  0.7.0  ·  Mihomo  1.19.35").fontWeight(.semibold)
+                Text("Islet  0.8.0  ·  Mihomo  1.19.35").fontWeight(.semibold)
                 Label(KernelQA.available ? "Gecko QA 内核已就绪，可在环境中运行本机测试" : "未检测到 Gecko-QA 文件夹",
                       systemImage:KernelQA.available ? "checkmark.circle" : "exclamationmark.circle")
                     .foregroundStyle(KernelQA.available ? Color.sea : Color.secondaryInk)

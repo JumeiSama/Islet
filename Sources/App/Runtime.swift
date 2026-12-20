@@ -160,6 +160,7 @@ final class Store: ObservableObject {
     let binary: URL
     let landing: URL
     var ready: Bool { FileManager.default.isExecutableFile(atPath:binary.path) }
+    @Published var updating:Browser?
     var closing = false
 
     init(storage: Storage = .standard, binary: URL? = nil, landing: URL? = nil) throws {
@@ -202,6 +203,9 @@ final class Store: ObservableObject {
                         !FileManager.default.fileExists(atPath:storage.browserData(profile.id).path) else {
                     throw Problem("此目录已初始化，请复制环境配置后再更换浏览器。")
                 }
+                if lib.profiles[i].browser != profile.browser && lib.deployments?.contains(where:{ $0.targets.contains(profile.id) }) == true {
+                    throw Problem("切换浏览器前，请先撤销扩展分配。")
+                }
                 lib.profiles[i] = profile
             } else { lib.profiles.insert(profile,at:0) }
         }
@@ -216,7 +220,14 @@ final class Store: ObservableObject {
         if FileManager.default.fileExists(atPath:dir.path) {
             try FileManager.default.trashItem(at:dir,resultingItemURL:&trashed)
         }
-        do { try update { $0.profiles.removeAll { $0.id == profile.id } } }
+        do { try update { lib in
+            lib.profiles.removeAll { $0.id == profile.id }
+            lib.deployments = lib.deployments?.compactMap { old in
+                var item = old
+                item.targets.remove(profile.id); item.pending.remove(profile.id)
+                return item.targets.isEmpty ? nil : item
+            }
+        } }
         catch {
             if let trashed { try? FileManager.default.moveItem(at:trashed as URL,to:dir) }
             throw error
@@ -285,7 +296,7 @@ final class Store: ObservableObject {
         states[id] = "启动中"
         do {
             try profile.validate()
-            guard let chrome = profile.browser.binary else { throw Problem("未找到 \(profile.browser.rawValue)，请先安装或更换浏览器。") }
+            guard let chrome = binaryFor(profile.browser) else { throw Problem("未找到 \(profile.browser.rawValue)，请先安装或更换浏览器。") }
             let dir = storage.browserData(id)
             try storage.prepare(dir)
             try ensureUnused(dir)
@@ -312,11 +323,19 @@ final class Store: ObservableObject {
                 let prefs = effective.firefoxPrivacy.preferences(profile:effective,port:s.core?.port)
                 try FirefoxPrivacy.prepare(dir,values:prefs)
             }
+            // 仅在常规启动时排入商店确认页，检测页或单独管理扩展不会消耗任务。
+            let reviews = !inspect && addon == nil ? try pendingReviews(profile) : []
+            var arguments = plan.arguments
+            if try reconcileExtensions(profile) {
+                // Chromium 的后台网络总开关会阻止官方扩展更新。仅已分配的环境恢复此能力。
+                arguments.removeAll { $0 == "--disable-background-networking" }
+            }
+            for (_,link) in reviews { arguments += ["-new-tab",link] }
             s.browser.executableURL = chrome
             #if ISLET_TESTS
-            s.browser.arguments = (profile.browser.isGecko ? ["-headless"] : ["--headless", "--disable-component-update"]) + plan.arguments
+            s.browser.arguments = (profile.browser.isGecko ? ["-headless"] : ["--headless", "--disable-component-update"]) + arguments
             #else
-            s.browser.arguments = plan.arguments
+            s.browser.arguments = arguments
             #endif
             s.browser.environment = plan.environment
             s.browser.standardOutput = FileHandle.nullDevice
@@ -350,6 +369,10 @@ final class Store: ObservableObject {
             }
             try update { lib in
                 if let i = lib.profiles.firstIndex(where: { $0.id == id }) { lib.profiles[i].updated = Date() }
+                if !inspect && addon == nil && profile.browser.isGecko, var rules = lib.deployments {
+                    for index in rules.indices { rules[index].pending.remove(id) }
+                    lib.deployments = rules
+                }
             }
         } catch {
             if !s.stopping && !closing { self.error = error.localizedDescription }

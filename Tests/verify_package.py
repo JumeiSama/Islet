@@ -77,12 +77,18 @@ with tempfile.TemporaryDirectory(prefix='islet-package-') as temp:
     for app in apps:
         subprocess.run(['codesign','--verify','--strict','--deep',root/app],check=True)
         result['versions'][app] = plistlib.loads((root/app/'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
-    assert result['versions']['Islet.app'] == '0.7.0'
+    assert result['versions']['Islet.app'] == '0.8.0'
+    assert (root/'Islet.app/Contents/Resources/KernelFeed.pub').read_bytes() == (project/'Resources/KernelFeed.pub').read_bytes()
+    assert any('签名安装' in line and 'IsletGecko' in line for line in tests)
+    if dual:
+        assert any('签名安装' in line and 'IsletChromium' in line for line in tests)
     with zipfile.ZipFile(root/'Islet-source.zip') as source:
+        assert source.read('Islet/Package.swift') == (project/'Package.swift').read_bytes()
+        assert not any(name.endswith(('.ed25519','.key','.p12','.dmg','.zip')) for name in source.namelist())
         assert source.testzip() is None
-        for folder in ['Sources','Kernel','Tests','Resources','scripts']:
+        for folder in ['Sources','Kernel','Tests','Resources','scripts','Site','Design','docs']:
             for file in (project/folder).rglob('*'):
-                if file.is_file() and file.suffix not in ['.pyc'] and file.name != '.DS_Store':
+                if file.is_file() and file.suffix not in ['.pyc','.zip','.dmg','.key','.p12'] and file.name != '.DS_Store':
                     assert source.read('Islet/'+str(file.relative_to(project))) == file.read_bytes(),file
     for file in ['inspect.html','IsletDeviceTest.html']:
         assert (root/'Islet.app/Contents/Resources'/file).read_bytes() == (project/('Resources' if file=='inspect.html' else 'Kernel/QA')/file).read_bytes()

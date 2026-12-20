@@ -31,6 +31,7 @@ struct Tests {
             let storage = Storage(root:dir)
             try storage.prepare(dir)
             defer { try? FileManager.default.removeItem(at:dir) }
+            try await workspaceTests(Storage(root:dir.appendingPathComponent("Workspace")))
             try managementTests(Storage(root:dir.appendingPathComponent("Management")))
             try regionTests()
             try parsing(storage)

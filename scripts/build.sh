@@ -39,25 +39,25 @@ for file in "$yaml"/src/*.c; do
 done
 xcrun clang -Wall -Wextra -O2 -I"$yaml/include" -c Sources/Core/Ports.c -o "$tmp/obj/Ports.o"
 [[ ${1:-} != core ]] || exit 0
-common=(Sources/Core/Clash.swift Sources/App/{Fingerprint,Firefox,ProxyRegion,KernelQA,Management}.swift -swift-version 5 -parse-as-library -import-objc-header Sources/Core/IsletCore.h
+common=(Sources/Shared/{ReleaseNumber,ExtensionPolicy}.swift Sources/Core/Clash.swift Sources/App/{Fingerprint,Firefox,ProxyRegion,KernelQA,Management,Workspace,KernelUpdates}.swift -swift-version 5 -parse-as-library -import-objc-header Sources/Core/IsletCore.h
         "$tmp"/obj/*.o -I"$yaml/include" -framework Security -framework AppKit)
 if [[ ${1:-} == render ]]; then
-  xcrun swiftc -D ISLET_RENDER "${common[@]}" Sources/App/{Model,Runtime,Subscription,Views,ManagementViews,Editor}.swift Tests/Render.swift -o "$tmp/Render"
+  xcrun swiftc -D ISLET_RENDER "${common[@]}" Sources/App/{Model,Runtime,Subscription,Views,ManagementViews,WorkspaceViews,Editor}.swift Tests/Render.swift -o "$tmp/Render"
   "$tmp/Render"
   exit 0
 fi
 if [[ ${1:-} == test ]]; then
-  xcrun swiftc -D ISLET_TESTS "${common[@]}" Sources/App/{Model,Runtime,Subscription}.swift Tests/{Tests,FingerprintTests,ProxyRegionTests,FirefoxTests,ManagementTests}.swift -o .build/Tests
+  xcrun swiftc -D ISLET_TESTS "${common[@]}" Sources/App/{Model,Runtime,Subscription}.swift Tests/{Tests,FingerprintTests,ProxyRegionTests,FirefoxTests,ManagementTests,WorkspaceTests}.swift -o .build/Tests
   .build/Tests
   exit 0
 fi
 app="$tmp/Islet.app/Contents"
 mkdir -p "$app/"{MacOS,Resources,Helpers}
-xcrun swiftc "${common[@]}" -O Sources/App/{Model,Runtime,Subscription,Views,ManagementViews,Editor,Main}.swift -o "$tmp/Islet"
+xcrun swiftc "${common[@]}" -O Sources/App/{Model,Runtime,Subscription,Views,ManagementViews,WorkspaceViews,Editor,Main}.swift -o "$tmp/Islet"
 install -m755 "$tmp/Islet" "$app/MacOS/Islet"
 install -m755 "$dep/mihomo" "$app/Helpers/mihomo"
 cp Resources/Info.plist "$app/"
-cp Resources/Islet.svg Resources/inspect.html Kernel/QA/IsletDeviceTest.html licenses/{LibYAML-MIT,Mihomo-GPL-3.0}.txt "$app/Resources/"
+cp Resources/KernelFeed.pub Resources/Islet.svg Resources/inspect.html Kernel/QA/IsletDeviceTest.html licenses/{LibYAML-MIT,Mihomo-GPL-3.0}.txt "$app/Resources/"
 xcrun swift scripts/Icon.swift "$tmp/Islet.iconset"
 iconutil -c icns "$tmp/Islet.iconset" -o "$app/Resources/Islet.icns"
 codesign --force --sign - "$app/Helpers/mihomo"

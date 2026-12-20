@@ -6,4 +6,4 @@
 
 Xcode 需包含 Metal 工具链。自动验收只对临时目录使用上游测试钥匙串，常规启动使用独立的 IsletChromium Safe Storage 项目。构建脚本检查版本并应用修改，运行上游 hooks、GN 和 autoninja，签名后执行 smoke.py 验收默认、单项关闭、全部关闭和恢复状态。通过后生成 dist/IsletChromium.app 与独立压缩包。使用 ISLET_INCLUDE_CHROMIUM=1 python3 scripts/archive.py 可额外生成双内核版。管理器的本机设置会显示实际检测到的应用，参数单元测试不代表浏览器编译或验收成功。
 
-此开发版无自动更新。正式分发前需要复核授权、上游安全更新和平台签名。
+内核自身不执行更新，Islet 0.8.0 管理器支持签名更新和版本回退。正式分发前需要复核授权、上游安全更新和平台签名。

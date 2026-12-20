@@ -1,8 +1,8 @@
-# Islet 屿境浏览器 0.7.0
+# Islet 屿境浏览器 0.8.0 · macOS
 
-[官网](https://jumeisama.github.io/Islet/) · [下载 Mac 版](https://github.com/JumeiSama/Islet/releases/download/v0.7.0/Islet-macOS-arm64.zip) · [发行说明](https://github.com/JumeiSama/Islet/releases/tag/v0.7.0) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/download/v0.7.0/SHA256SUMS.txt)
+[下载双内核版](https://github.com/JumeiSama/Islet/releases/download/v0.8.0/Islet-Dual-macOS-arm64.zip) · [仅下载管理器](https://github.com/JumeiSama/Islet/releases/download/v0.8.0/Islet-macOS-arm64.zip) · [发行说明](https://github.com/JumeiSama/Islet/releases/tag/v0.8.0) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/download/v0.8.0/SHA256SUMS.txt) · [官网](https://jumeisama.github.io/Islet/)
 
-适用于 Apple 芯片 Mac 和 macOS 14 及以上版本。本次发布的是管理器独立包，需要自备浏览器。应用采用 ad hoc 签名，未经 Apple 公证。
+适用于 Apple 芯片 Mac，要求 macOS 14 或更高版本。双内核版包含 IsletGecko 162.0.1、IsletChromium 162.0.8228.0 和独立的 Gecko QA。已有兼容浏览器时可选管理器独立包。两个版本均内置 Mihomo，采用 ad hoc 签名，未经 Apple 公证。
 
 面向 Apple Silicon Mac 的本地多环境管理器。用 Swift、SwiftUI、AppKit 编写，YAML 语法解析依赖 libyaml，少量 C 代码调用 Darwin 套接字和进程接口。管理器不使用 C++。可选的 [IsletGecko 自编译内核](docs/IsletGecko.md) 依赖上游 C++ 和 Rust。每个绑定了代理的浏览器环境都有单独的 Mihomo 进程，未绑定的环境使用系统网络。
 
@@ -16,9 +16,17 @@
 
 [与 AdsPower 的功能对比和验收结果](docs/AdsPower功能对比.md)
 
+## 0.8.0 新增
+
+- 「环境模板」支持保存、更新、新建、批量复用和应用到同类环境。新环境不继承代理或浏览数据。
+- 「内核管理」支持签名清单、本地与 HTTPS 目录、自动更新和手动回退。默认从 GitHub 最新正式版检查更新，自动更新默认关闭。
+- 「扩展中心」支持按兼容环境分配、最低版本检查、恢复历史要求以及查询 Mozilla 商店版本。安装与授权由浏览器完成。
+
+[模板、内核版本与扩展部署说明](docs/版本与部署.md) · [Windows 移植评估](docs/Windows移植评估.md)
+
 ## 在这台 Mac 上使用
 
-1. 解压下载的 ZIP 并打开 `Islet.app`。自行构建的应用在 `dist/Islet.app`。如果自行构建含 Gecko 的版本，请把其中的 `Islet.app`、`IsletGecko.app` 和 `Gecko-QA` 文件夹放在同一目录，不要合并两个同名的浏览器应用。也可使用独立安装的 Google Chrome、Chromium、Brave、Microsoft Edge、Firefox 或 Firefox Developer Edition。当前机器已用 IsletGecko 162.0.1、Chrome 159 和 Firefox Developer Edition 162 测试。程序无需安装到应用程序目录。
+1. 解压 ZIP 后打开 `Islet.app`。使用双内核版时，请完整保留 `Islet` 文件夹，让 `Islet.app`、`IsletGecko.app`、`IsletChromium.app` 和 `Gecko-QA` 位于同一目录。切勿合并两个同名的 Gecko 应用。管理器独立包可搭配已安装的 Google Chrome、Chromium、Brave、Microsoft Edge、Firefox 或 Firefox Developer Edition 使用。
 2. 在「代理池」点「导入代理」，选择 Clash YAML 文件，粘贴配置，或切换到「HTTPS 订阅」粘贴最终地址。点「解析预览」，核对并勾选要保存的节点。首次保存时可能出现钥匙串授权提示。
 3. 点节点旁的「检测连接」可手动验证。程序通过临时 Mihomo 向 `https://www.gstatic.com/generate_204` 发一次请求。页面展示整次请求耗时，目标站点不可达时也会失败。这个操作不会启动浏览器。
 4. 点击该行的加号新建绑定环境。也可以在「浏览器环境」中编辑已有环境，从下拉菜单选节点。填写名称，按需调整「指纹参数」和「隐私保护」。

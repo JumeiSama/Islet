@@ -26,6 +26,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard lock >= 0, flock(lock,LOCK_EX | LOCK_NB) == 0 else { throw Problem("无法锁定数据目录，请确认是否已经打开 Islet。") }
             let store = try Store(storage:storage)
             self.store = store
+            // 更新由管理器自身调度，退出后不安装常驻服务。未开启时不会访问网络。
+            Task { [weak store] in
+                while store?.closing == false {
+                    await store?.scheduledChecks()
+                    do { try await Task.sleep(nanoseconds:900_000_000_000) } catch { return }
+                }
+            }
             createMenu()
             let w = NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:710),
                              styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],

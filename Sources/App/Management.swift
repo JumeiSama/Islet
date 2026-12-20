@@ -15,12 +15,6 @@ struct BatchFields {
     }
 }
 
-struct AddonBookmark: Identifiable, Codable {
-    var id = UUID()
-    let label, code: String
-    let gecko: Bool
-}
-
 extension Store {
     func bookmarkAddon(_ label:String, code:String, browser:Browser) throws {
         // 先校验标识，启动时再检查一次，避免手动编辑索引后绕过商店限制。
@@ -39,15 +33,18 @@ extension Store {
         }
     }
     func forgetAddon(_ id:UUID) throws {
+        guard library.deployments?.contains(where:{ $0.id == id }) != true else {
+            throw Problem("请先在集中部署中撤销分配。")
+        }
         try update { $0.addonBookmarks?.removeAll { $0.id == id } }
     }
 
-    func createProfiles(_ names:[String], browser:Browser, fields:BatchFields) throws {
+    func createProfiles(_ names:[String], browser:Browser, fields:BatchFields, template:EnvironmentTemplate? = nil) throws {
         guard !closing, (1...100).contains(names.count) else { throw Problem("每次可新建 1 到 100 个环境。") }
         // 新建环境不继承已有账号或数据目录。先校验整组名称和设置，再统一写盘。
         var used = Set(library.profiles.map { $0.name.trimmed.lowercased() })
         let additions = try names.map { name -> Profile in
-            var profile = Profile(name:name.trimmed,browser:browser)
+            var profile = template?.instantiate(name) ?? Profile(name:name.trimmed,browser:browser)
             guard used.insert(profile.name.lowercased()).inserted else {
                 throw Problem("环境名称重复，请检查「\(profile.name.prefix(60))」。")
             }
@@ -97,8 +94,7 @@ enum AddonPage: Equatable {
     }
 }
 
-struct LocalAddon: Hashable {
-    let name, version, state: String
+extension LocalAddon {
     // 仅从 Islet 自己的目录读取清单。使用上限并拒绝链接，防止误读外部文件。
     // Chromium 的扩展目录可能包含旧版本，不据此推断启用状态。
     static func inventory(profile:Profile,storage:Storage) throws -> [Self] {
@@ -128,7 +124,7 @@ struct LocalAddon: Hashable {
                 let name = (item["defaultLocale"] as? [String:Any])?["name"] as? String
                 rows.insert(Self(name:name ?? item["id"] as? String ?? "未知扩展",
                                  version:item["version"] as? String ?? "—",
-                                 state:(item["active"] as? Bool).map { $0 ? "启用" : "停用" } ?? "未知"))
+                                 state:(item["active"] as? Bool).map { $0 ? "启用" : "停用" } ?? "未知",identifier:item["id"] as? String ?? ""))
             }
         } else {
             let base = root.appendingPathComponent("Default")
@@ -145,7 +141,7 @@ struct LocalAddon: Hashable {
                     let manifest = try read(version.appendingPathComponent("manifest.json"))
                     let title = manifest["name"] as? String ?? ""
                     rows.insert(Self(name:title.isEmpty || title.hasPrefix("__MSG_") ? id.lastPathComponent : title,
-                                     version:manifest["version"] as? String ?? "—",state:"本地文件"))
+                                     version:manifest["version"] as? String ?? "—",state:"本地文件",identifier:id.lastPathComponent))
                 }
             }
         }

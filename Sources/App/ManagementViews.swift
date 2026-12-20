@@ -7,6 +7,8 @@ struct BatchEditor: View {
     @State private var prefix = "工作区"
     @State private var count = 3
     @State private var first = 1
+    @State private var templateID:UUID?
+    private var template:EnvironmentTemplate? { store.library.templates?.first { $0.id == templateID } }
     @State private var browser:Browser = .isletGecko
     @State private var group = ""
     @State private var homepage = ""
@@ -37,7 +39,7 @@ struct BatchEditor: View {
             let fields = BatchFields(group:create || changeGroup ? group : nil,
                                      homepage:create || changeHome ? homepage : nil,
                                      size:create || changeSize ? size : nil)
-            if create { try store.createProfiles(names,browser:browser,fields:fields) }
+            if create { try store.createProfiles(names,browser:browser,fields:fields,template:template) }
             else { try store.editProfiles(selection,fields:fields) }
             dismiss()
         } catch { self.error = error.localizedDescription }
@@ -51,6 +53,18 @@ struct BatchEditor: View {
             }.pickerStyle(.segmented).labelsHidden().onChange(of:create) { _,_ in error = "" }
             if create {
                 Grid(alignment:.leading,horizontalSpacing:16,verticalSpacing:12) {
+                    if let items = store.library.templates, !items.isEmpty {
+                        GridRow {
+                            Text("配置模板")
+                            Picker("模板",selection:$templateID) {
+                                Text("空白环境").tag(nil as UUID?)
+                                ForEach(items) { t in Text(t.name).tag(Optional(t.id)) }
+                            }.labelsHidden().onChange(of:templateID) { _,_ in
+                                let base = template?.settings ?? Profile(browser:.isletGecko)
+                                browser = base.browser; group = base.group; size = base.size; homepage = base.homepage
+                            }
+                        }
+                    }
                     GridRow { Text("名称前缀"); TextField("工作区",text:$prefix) }
                     GridRow {
                         Text("连续编号")
@@ -63,9 +77,9 @@ struct BatchEditor: View {
                         Text("浏览器")
                         Picker("浏览器",selection:$browser) {
                             ForEach(Browser.allCases,id:\.self) { b in
-                                Text(b.rawValue + (b.binary == nil ? " · 未安装" : "")).tag(b)
+                                Text(b.rawValue + (store.binaryFor(b) == nil ? " · 未安装" : "")).tag(b)
                             }
-                        }.labelsHidden()
+                        }.labelsHidden().disabled(template != nil)
                     }
                 }
                 Text("\(names.first ?? "")  →  \(names.last ?? "")").foregroundStyle(Color.sea).lineLimit(1)
@@ -119,6 +133,7 @@ struct ExtensionCenter: View {
     @State private var alias = ""
     @State private var feedback = ""
     @State private var refreshing = false
+    @State private var deploying = false
     // 只在打开面板、停止环境或手动刷新时读取。不要在滚动中重复解码磁盘文件。
     private func refresh() async {
         refreshing = true
@@ -137,7 +152,18 @@ struct ExtensionCenter: View {
     private var matches:[Profile] {
         store.library.profiles.filter { p in
             search.isEmpty || [p.name,p.group,p.browser.rawValue].contains { $0.localizedCaseInsensitiveContains(search) } ||
-                rows[p.id]?.contains { $0.name.localizedCaseInsensitiveContains(search) } == true
+                rows[p.id]?.contains { $0.name.localizedCaseInsensitiveContains(search) } == true ||
+                assignments(p).contains { $0.localizedCaseInsensitiveContains(search) }
+        }
+    }
+    // 在同一行展示分配要求和实际文件，避免把保存策略误读为安装完成。
+    private func assignments(_ p:Profile) -> [String] {
+        (store.library.deployments ?? []).compactMap { rule in
+            guard rule.targets.contains(p.id),
+                  let entry = store.library.addonBookmarks?.first(where:{ $0.id == rule.id }) else { return nil }
+            let baseline = rule.minimum.isEmpty ? "" : " ≥ " + rule.minimum
+            let status = rows[p.id].map { rule.status($0) } ?? "清单未知"
+            return entry.label + baseline + " · " + status
         }
     }
     private func detail(_ p:Profile) -> String {
@@ -149,6 +175,7 @@ struct ExtensionCenter: View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
                 TextField("搜索环境、分组、浏览器或扩展",text:$search).textFieldStyle(.roundedBorder)
+                Button("集中部署与版本") { deploying = true }.buttonStyle(ActionStyle(primary:false)).disabled(refreshing)
                 Button(refreshing ? "正在读取…" : "刷新清单") { Task { await refresh() } }.disabled(refreshing)
             }
             ScrollView {
@@ -160,9 +187,32 @@ struct ExtensionCenter: View {
                                 Text(p.name).bold()
                                 Text(p.browser.rawValue).foregroundStyle(.secondary)
                             }.frame(width:146,alignment:.leading)
-                            Text(detail(p)).font(.callout).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                            VStack(alignment:.leading,spacing:5) {
+                                let rules = assignments(p)
+                                if !rules.isEmpty {
+                                    Text("已分配 · " + rules.joined(separator:"\n")).foregroundStyle(Color.sea)
+                                }
+                                Text(detail(p))
+                            }.font(.callout).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
                             if store.states[p.id] == nil {
-                                Button("商店安装") { code = ""; alias = ""; feedback = ""; chosen = p }
+                                // 已分配且缺失或版本过低时直接打开对应商店条目，
+                                // 不要求用户再查 ID。只有本行所选环境会启动。
+                                let review = (store.library.deployments ?? []).filter { rule in
+                                    rule.targets.contains(p.id) && rows[p.id].map { rule.assess($0).needsReview } == true
+                                }
+                                if review.isEmpty {
+                                    Button("商店安装") { code = ""; alias = ""; feedback = ""; chosen = p }
+                                } else {
+                                    Menu("安装或更新") {
+                                        ForEach(review) { rule in
+                                            if let item = store.library.addonBookmarks?.first(where:{ $0.id == rule.id }) {
+                                                Button(item.label) { Task { await store.start(p,addon:.listing(item.code)) } }
+                                            }
+                                        }
+                                        Divider()
+                                        Button("其他商店扩展…") { code = ""; alias = ""; feedback = ""; chosen = p }
+                                    }.frame(width:110)
+                                }
                                 Button("打开管理页") { Task { await store.start(p,addon:.manage) } }.buttonStyle(ActionStyle(primary:false))
                             } else {
                                 Button("显示窗口") { store.focus(p.id) }
@@ -176,6 +226,7 @@ struct ExtensionCenter: View {
                 .font(.callout).foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
         }
         .task(id:store.states) { await refresh() }
+        .sheet(isPresented:$deploying) { DeploymentForm(store:store,rows:rows) }
         .sheet(item:$chosen) { p in
             VStack(alignment:.leading,spacing:14) {
                 Text("为「\(p.name)」打开官方商店").font(.headline)
