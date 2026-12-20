@@ -4,6 +4,8 @@ import tempfile
 import unittest
 
 import build
+import bundle
+from zipfile import ZipFile
 import verify
 
 
@@ -33,6 +35,35 @@ class PackageTests(unittest.TestCase):
                 self.assertNotEqual(before, verify.inventory(root))
                 with self.assertRaises(ValueError):
                     verify.check_layout(app, engine)
+
+    def test_bundle_requires_both_browsers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "self-test.log"
+            lines = ["PASS desktop self-test", "PASS Mihomo HTTP forwarding via loopback",
+                     "PASS isolated launch and stop Edge", "PASS isolated launch and stop Firefox"]
+            for brand in verify.BRANDS.values():
+                # 系统浏览器已通过也不能替代任一个自编译内核。
+                report.write_text("\n".join(lines), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    bundle.require_launch(report)
+                lines.append("PASS isolated launch and stop " + brand)
+            report.write_text("\n".join(lines), encoding="utf-8")
+            bundle.require_launch(report)
+
+    def test_manager_conflicts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "manager.zip"
+            with ZipFile(archive, "w") as z:
+                for part in ("Islet.exe", "Islet.pri", "App.xbf", "mihomo.exe", "KernelFeed.pub",
+                             "bridge/IsletBridge.exe", "bridge/swiftCore.dll"):
+                    z.writestr("Islet/" + part, b"test")
+            original = bundle.digest(archive)
+            bundle.check_manager(archive, original)
+            with ZipFile(archive, "a") as z:
+                z.writestr("Islet/Kernels/IsletChromium/chrome.exe", b"test")
+            for value in (original, bundle.digest(archive)):
+                with self.assertRaises(ValueError):
+                    bundle.check_manager(archive, value)
 
     def test_pins(self):
         self.assertEqual(len(bytes.fromhex(build.SHA512)), 64)

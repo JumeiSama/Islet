@@ -38,3 +38,15 @@ python -B Kernel/Windows/verify.py D:\release\build01
 ## 手动 CI
 
 使用受信任的专用自托管 runner，标签为 `self-hosted, Windows, X64, islet-kernels`。为 runner 服务账户持久配置 ISLET_KERNEL_WORK、ISLET_DEPOT_TOOLS、MOZILLABUILD 和 PATH，确保使用同一账户的 bootstrap 缓存。重启服务使环境生效。仅允许可信默认分支通过 Actions 手动运行 Windows x64 Islet kernels。工作流串行构建并上传含 Kernels 和摘要的 artifact，保留 7 天。没有定时、PR、推送触发或机器创建步骤。不要把专用 runner 开放给不受信任的代码。
+
+## 分机编译与整包复验
+
+`windows-hosted-kernels.yml` 分别使用 Windows Server 2022 和 Windows Server 2025 VS 2026 的临时机器。构建脚本会在该临时环境安装 MozillaBuild 或 Windows SDK。临时盘容量、下载和单个作业时长会影响结果。工具链安装成功或因引擎筛选而跳过的作业不能作为内核验收依据。只有各自生成的 `Tested-Windows-x64-gecko` 和 `Tested-Windows-x64-chromium` 才能用于下列合并。
+
+将两个受信任构建的产物分别解压到独立目录，各目录须含 Kernels 和 sha256.json。另准备通过 WinUI 验收的管理器 ZIP，摘要取自对应工作流日志。验收机须已安装 Firefox 和 Edge 或 Chrome，确保可同时复测系统浏览器。
+
+```powershell
+python -B Kernel/Windows/bundle.py --manager D:\input\Islet-Windows-x64.zip --manager-sha256 $env:ISLET_MANAGER_SHA256 --gecko D:\input\gecko --chromium D:\input\chromium --output D:\release\dual
+```
+
+合并前检查管理器、内核结构和随附源码补丁。移动到整包路径后复测内核启动截图，再调用管理器的独立环境自检。缺任一自定义内核启停记录、Mihomo 回环测试失败或内核文件发生变化均中止。输出独立 ZIP、验收报告和 SHA-256 清单，不创建标签或发布 Release。
