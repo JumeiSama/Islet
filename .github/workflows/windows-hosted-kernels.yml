@@ -36,9 +36,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Prepare verified toolchain and compile
+      - name: Install verified toolchain
         if: steps.selection.outputs.selected == 'yes'
-        run: ./Kernel/Windows/Hosted.ps1 -Engine ${{ matrix.engine }}
+        run: ./Kernel/Windows/Hosted.ps1 -Engine ${{ matrix.engine }} -Phase setup
+      - name: Verify Gecko archive and unpack with 7-Zip
+        if: steps.selection.outputs.selected == 'yes' && matrix.engine == 'gecko'
+        timeout-minutes: 35
+        run: ./Kernel/Windows/Hosted.ps1 -Engine gecko -Phase prepare
+      - name: Bootstrap Gecko build tools
+        if: steps.selection.outputs.selected == 'yes' && matrix.engine == 'gecko'
+        run: ./Kernel/Windows/Hosted.ps1 -Engine gecko -Phase bootstrap
+      - name: Compile, check package and launch
+        if: steps.selection.outputs.selected == 'yes'
+        run: ./Kernel/Windows/Hosted.ps1 -Engine ${{ matrix.engine }} -Phase build
       - if: steps.selection.outputs.selected == 'yes'
         uses: actions/upload-artifact@v4
         with:

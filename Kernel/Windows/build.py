@@ -58,7 +58,13 @@ def gecko(base, stage, jobs, prepare):
             part.rename(archive)
         # 在同一卷解包，成功后整体换名，避免中断后误用残缺目录。
         with tempfile.TemporaryDirectory(dir=base) as tmp:
-            run(base, "tar.exe", "-xf", archive, "-C", tmp)
+            # 托管机的 tar.exe 处理大 XZ 时长时间无输出。优先分阶段解开，
+            # 每阶段都有独立返回码，避免管道只报告末尾命令的退出状态。
+            if extractor := shutil.which("7z.exe"):
+                run(base, extractor, "x", "-y", "-txz", "-o" + tmp, archive)
+                run(base, extractor, "x", "-y", "-ttar", "-o" + tmp, Path(tmp) / "firefox.tar")
+            else:
+                run(base, "tar.exe", "-xf", archive, "-C", tmp)
             (Path(tmp) / "firefox-162.0.1").rename(src)
     if (src / "browser/config/version.txt").read_text().strip() != verify.GECKO:
         raise ValueError("Gecko 源码版本错误")
