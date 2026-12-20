@@ -60,6 +60,12 @@ class PackageTests(unittest.TestCase):
                 lines.append("PASS isolated launch and stop " + brand)
             report.write_text("\n".join(lines), encoding="utf-8")
             bundle.require_launch(report)
+            # 即使单内核整包通过，缺少 Chromium 记录也绝不允许按双内核放行。
+            lines.remove("PASS isolated launch and stop IsletChromium")
+            report.write_text("\n".join(lines), encoding="utf-8")
+            bundle.require_launch(report, gecko_only=True)
+            with self.assertRaises(ValueError):
+                bundle.require_launch(report)
 
     def test_manager_conflicts(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -94,7 +100,7 @@ class PackageTests(unittest.TestCase):
             env = {"GITHUB_WORKSPACE": directory}
             def compile_step(*args, **kwargs):
                 (out / "obj/x.obj").write_bytes(b"fixture")
-            with mock.patch.dict(stages.os.environ, env), \
+            with mock.patch("builtins.print"), mock.patch.dict(stages.os.environ, env), \
                     mock.patch.object(stages, "plan", return_value=["obj/x.obj"]), \
                     mock.patch.object(stages, "checkpoint") as save, \
                     mock.patch.object(stages.subprocess, "run", side_effect=compile_step) as run:

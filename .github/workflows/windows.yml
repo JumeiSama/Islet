@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# Windows 英文镜像默认将重定向的输出编码为 cp1252，所有测试和构建日志统一使用 UTF-8。
+env:
+  PYTHONUTF8: '1'
 jobs:
   bridge:
     runs-on: windows-2022
