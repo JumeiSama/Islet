@@ -31,4 +31,12 @@
     <Content Include="Islet.ico" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="../Design/Logo/Islet.png" Link="Islet.png" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
+  <!-- WinUI 在生成阶段才写出 PRI 资源索引和编译后的 XAML。默认 publish 可能漏收
+       这两个文件，导致窗口激活时出现原生异常。项目和命令行共用相同的补齐逻辑。 -->
+  <Target Name="IncludeIsletWinUIResources" AfterTargets="Publish">
+    <ItemGroup>
+      <IsletResource Include="$(TargetDir)Islet.pri;$(TargetDir)App.xbf"/>
+    </ItemGroup>
+    <Copy SourceFiles="@(IsletResource)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true"/>
+  </Target>
 </Project>

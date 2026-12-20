@@ -52,22 +52,9 @@ jobs:
           python -B Kernel/Windows/test_windows.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet new globaljson --sdk-version 8.0.100 --roll-forward latestFeature
-          # dotnet publish 的文件集会漏掉部分 WinUI 资源。先在标准目录生成 PRI 和 XBF，
-          # 再将同一次自包含构建的应用资源与发布文件一起收集。
-          dotnet publish Windows/Islet.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true
+          dotnet publish Windows/Islet.csproj -c Release -r win-x64 -p:Platform=x64 -o "$PWD/out" --self-contained true
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-ChildItem Windows/bin,Windows/obj -Recurse -Include *.pri,*.xbf | ForEach-Object { Write-Host $_.FullName $_.Length }
-          $bin = (Get-ChildItem Windows/bin -Recurse -Filter 'Islet.exe' | Where-Object DirectoryName -NotMatch 'publish' | Select-Object -First 1).DirectoryName
-          if (!$bin -or !(Test-Path "$bin/publish/Islet.exe")) { throw "Missing publish directory" }
-          Copy-Item "$bin/publish" out -Recurse
-          foreach ($file in Get-ChildItem $bin -File -Include '*.pri','*.xbf' -Recurse | Where-Object DirectoryName -NotMatch 'publish') {
-            $target = Join-Path "$PWD/out" ([IO.Path]::GetRelativePath($bin,$file.FullName))
-            if (!(Test-Path $target)) {
-              New-Item -Type Directory -Path (Split-Path $target) -Force | Out-Null
-              Copy-Item $file.FullName $target
-            }
-          }
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item Windows/README.md,Windows/AdsPower对比.md,Windows/KernelFeed.md out/
           ./Windows/FetchMihomo.ps1 -Destination "$PWD/out"
           ./out/mihomo.exe -v
       - uses: actions/upload-artifact@v4
@@ -92,7 +79,9 @@ jobs:
       - name: Validate portable installation on a fresh Windows host
         run: |
           $ErrorActionPreference = "Stop"
-          Get-ChildItem Islet -Include *.pri,*.xbf -Recurse | Select-Object Name,Length
+          foreach ($name in @('Islet.exe','App.xbf','Islet.pri','Microsoft.UI.Xaml.dll','KernelFeed.pub','Islet.png','Islet.ico','inspect.html','bridge/IsletBridge.exe','bridge/swiftCore.dll','mihomo.exe','licenses/Mihomo-GPL-3.0.txt')) {
+            if (!(Test-Path "Islet/$name" -PathType Leaf) -or !(Get-Item "Islet/$name").Length) { throw "Missing $name" }
+          }
           Get-PSDrive -PSProvider FileSystem | ForEach-Object { Write-Host $_.Name $_.Free }
           $app = Start-Process "$PWD/Islet/Islet.exe" -ArgumentList '--self-test' -PassThru
           try {
@@ -108,11 +97,15 @@ jobs:
           }
           7z a -tzip -mx=5 Islet-Windows-x64.zip Islet | Out-Null
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-FileHash Islet-Windows-x64.zip
+          # 摘要从验收通过的最终压缩包生成，供本地复核和草稿附件使用。
+          Get-FileHash Islet-Windows-x64.zip,Windows-acceptance.txt | ForEach-Object {
+            "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)"
+          } | Tee-Object -FilePath SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: Islet-Windows-x64
           path: |
             Islet-Windows-x64.zip
             Windows-acceptance.txt
+            SHA256SUMS.txt
           if-no-files-found: error
