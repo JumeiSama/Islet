@@ -47,10 +47,8 @@ struct BatchEditor: View {
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Text("批量管理").font(.title2.bold())
-            Picker("操作",selection:$create) {
-                Text("新建环境").tag(true)
-                Text("修改环境").tag(false)
-            }.pickerStyle(.segmented).labelsHidden().onChange(of:create) { _,_ in error = "" }
+            LensPicker(label:"操作",value:$create,items:[(true,"新建环境"),(false,"修改环境")])
+                .onChange(of:create) { _,_ in error = "" }
             if create {
                 Grid(alignment:.leading,horizontalSpacing:16,verticalSpacing:12) {
                     if let items = store.library.templates, !items.isEmpty {
@@ -114,7 +112,7 @@ struct BatchEditor: View {
             Text(error).foregroundStyle(.red).lineLimit(2)
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("取消") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
                 Button(create ? "创建 \(count) 个环境" : "修改 \(selection.count) 个环境") { save() }
                     .buttonStyle(ActionStyle())
                     .disabled(create ? prefix.trimmed.isEmpty : selection.isEmpty || !(changeGroup || changeHome || changeSize))
@@ -176,7 +174,7 @@ struct ExtensionCenter: View {
             HStack {
                 TextField("搜索环境、分组、浏览器或扩展",text:$search).textFieldStyle(.roundedBorder)
                 Button("集中部署与版本") { deploying = true }.buttonStyle(ActionStyle(primary:false)).disabled(refreshing)
-                Button(refreshing ? "正在读取…" : "刷新清单") { Task { await refresh() } }.disabled(refreshing)
+                Button(refreshing ? "正在读取…" : "刷新清单") { Task { await refresh() } }.buttonStyle(ActionStyle()).disabled(refreshing)
             }
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:0) {
@@ -221,7 +219,7 @@ struct ExtensionCenter: View {
                         Divider()
                     }
                 }
-            }.background(Color.surface,in:RoundedRectangle(cornerRadius:12))
+            }.board()
             Text("仅统计本地用户扩展。Chromium 显示 Default 目录的文件版本。请在已停止的环境打开管理页，确认权限、启停或移除扩展。")
                 .font(.callout).foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
         }
@@ -296,11 +294,11 @@ struct WindowPanel: View {
             }.disabled(follow)
             HStack {
                 Button("同步一次") { apply() }.buttonStyle(ActionStyle()).disabled(follow)
-                Toggle("持续跟随尺寸",isOn:$follow)
+                Toggle("持续跟随尺寸",isOn:$follow).workspaceSwitch()
             }.disabled(source == nil || targets.isEmpty)
             Text(status.isEmpty ? "至少启动两个环境。按住 ⌘ 选择多个目标。调整尺寸需要辅助功能权限，离开此页即停止跟随。" : status)
                 .foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
-        }
+        }.padding(20).board()
         .task(id:follow) {
             while follow && !Task.isCancelled {
                 apply()

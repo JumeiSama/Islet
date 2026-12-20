@@ -29,3 +29,11 @@ cp .build/engines.png docs/内核管理.png
 cp .build/deployment.png docs/扩展部署.png
 cp .build/windows.png docs/窗口同步.png
 cp .build/batch.png docs/批量管理.png
+# 编辑器与列表一同更新，避免说明书里仍然出现旧版控件。
+cp .build/blink.png docs/Chromium隐私保护.png
+cp .build/firefox.png docs/Firefox隐私保护.png
+cp .build/region.png docs/代理地区.png
+cp .build/kernel.png docs/内核测试.png
+cp .build/parameters.png docs/指纹参数.png
+cp .build/experiment.png docs/离线实验设置.png
+cp .build/protection.png docs/隐私保护.png

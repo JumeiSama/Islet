@@ -1,6 +1,6 @@
-# Islet 屿境浏览器 0.8.0 · macOS
+# Islet 屿境浏览器 0.8.1 预览版 · macOS
 
-[下载双内核版](https://github.com/JumeiSama/Islet/releases/download/v0.8.0/Islet-Dual-macOS-arm64.zip) · [仅下载管理器](https://github.com/JumeiSama/Islet/releases/download/v0.8.0/Islet-macOS-arm64.zip) · [发行说明](https://github.com/JumeiSama/Islet/releases/tag/v0.8.0) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/download/v0.8.0/SHA256SUMS.txt) · [官网](https://jumeisama.github.io/Islet/)
+[下载双内核版](https://github.com/JumeiSama/Islet/releases/download/v0.8.1-preview/Islet-Dual-macOS-arm64.zip) · [仅下载管理器](https://github.com/JumeiSama/Islet/releases/download/v0.8.1-preview/Islet-macOS-arm64.zip) · [发行说明](https://github.com/JumeiSama/Islet/releases/tag/v0.8.1-preview) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/download/v0.8.1-preview/SHA256SUMS.txt) · [0.8.0 正式版](https://github.com/JumeiSama/Islet/releases/tag/v0.8.0) · [官网](https://jumeisama.github.io/Islet/)
 
 适用于 Apple 芯片 Mac，要求 macOS 14 或更高版本。双内核版包含 IsletGecko 162.0.1、IsletChromium 162.0.8228.0 和独立的 Gecko QA。已有兼容浏览器时可选管理器独立包。两个版本均内置 Mihomo，采用 ad hoc 签名，未经 Apple 公证。
 
@@ -15,6 +15,15 @@
 ![演示环境列表](docs/环境列表.png)
 
 [与 AdsPower 的功能对比和验收结果](docs/AdsPower功能对比.md)
+
+## 0.8.1 界面预览
+
+- 在 macOS 26 及以上使用原生 Liquid Glass 操作按钮。macOS 14、15 或开启「减少透明度」时使用实色按钮。截图为减少透明度外观。
+- 侧栏与筛选条提供滑动选中效果，分段按钮获得焦点后可用左右键切换。按下按钮会显示反馈，开启「减少动态效果」后停用缩放与位移。
+- 隐私保护、地区匹配、内核更新与窗口跟随使用系统滑动开关。批量选择保留复选框。
+- [官网](https://jumeisama.github.io/Islet/) 可拖动深色预览开关，切换六套外观并查看环境、代理与批量设置。预览不修改本机偏好。
+
+本次预发布沿用 0.8.0 正式版的内核与更新通道。正式版仍可从上方链接下载。
 
 ## 0.8.0 新增
 

@@ -16,7 +16,7 @@ with ZipFile(dist / "Islet-source.zip", "w", ZIP_DEFLATED) as source:
                  "examples", "licenses", "scripts", "Kernel", "Design", "Site"):
         path = Path(name)
         for item in sorted(path.rglob("*")) if path.is_dir() else [path]:
-            if item.is_symlink() or not item.is_file() or "__pycache__" in item.parts:
+            if "node_modules" in item.parts or item.is_symlink() or not item.is_file() or "__pycache__" in item.parts:
                 continue
             if item.name != ".DS_Store" and item.suffix.lower() not in {".pyc", ".zip", ".dmg", ".p12", ".key"}:
                 source.write(item, Path("Islet") / item)

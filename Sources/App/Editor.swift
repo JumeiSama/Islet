@@ -20,16 +20,15 @@ struct EditProfile: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
-            Text(isExisting ? "编辑环境" : "新建环境").font(.title2.bold()).padding([.top,.horizontal],22)
-            Picker("设置类别",selection:$section) {
-                Text("基本信息").tag(0)
-                Text("指纹参数").tag(1)
-                Text("隐私保护").tag(2)
-                Text("代理地区").tag(3)
-                Text("内核测试").tag(5)
-                Text("离线实验").tag(4)
-            }.labelsHidden().pickerStyle(.segmented).padding(.horizontal,22).padding(.vertical,14)
-                .disabled(testing)
+            HStack(spacing:10) {
+                Image(systemName:"slider.horizontal.3").foregroundStyle(Color.sea)
+                Text(isExisting ? "编辑环境" : "新建环境").font(.title2.bold())
+                Spacer()
+                Text(profile.browser.rawValue).font(.callout).foregroundStyle(Color.secondaryInk)
+            }.padding(.horizontal,22).padding(.top,18)
+            LensPicker(label:"设置类别",value:$section,
+                       items:[(0,"基本信息"),(1,"指纹参数"),(2,"隐私保护"),(3,"代理地区"),(5,"内核测试"),(4,"离线实验")])
+                .padding(.horizontal,20).padding(.vertical,12).disabled(testing)
             if section == 0 {
                 Form {
                     Section("基本信息") {
@@ -70,7 +69,7 @@ struct EditProfile: View {
                          ? "Gecko 使用独立目录和原生指纹保护。请在「隐私保护」中调整音频、画布、WebGL 和 CPU。"
                          : "需要 Web Audio 限制和 CPU 上限时，请选择 IsletGecko 或 Firefox。已启用的环境可复制配置后更换浏览器。")
                         .font(.callout).foregroundStyle(.secondary)
-                }.formStyle(.grouped)
+                }.formStyle(.grouped).workspaceSwitch()
             } else if section == 1 {
                 parameters
             } else if section == 3 {
@@ -105,7 +104,7 @@ struct EditProfile: View {
                 Spacer()
                 Button(testing ? "停止测试" : "取消") {
                     if testing { store.cancelKernelTest() } else { dismiss() }
-                }.keyboardShortcut(.cancelAction)
+                }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
                 if section == 5 {
                     Button("运行内核测试") {
                         result = nil
@@ -118,15 +117,15 @@ struct EditProfile: View {
                             catch is CancellationError { problem = "测试已停止。" }
                             catch { problem = error.localizedDescription }
                         }
-                    }.disabled(testing || !KernelQA.available)
+                    }.buttonStyle(ActionStyle(primary:false)).disabled(testing || !KernelQA.available)
                 } else {
-                    Button("保存并检测") { save(inspect:true) }
+                    Button("保存并检测") { save(inspect:true) }.buttonStyle(ActionStyle(primary:false))
                         .disabled(profile.name.trimmed.isEmpty)
                         .help("本次启动仅打开检测页，保留原来的启动首页")
                 }
                 Button("保存环境") { save(inspect:false) }.buttonStyle(ActionStyle())
                     .keyboardShortcut(.defaultAction).disabled(profile.name.trimmed.isEmpty || testing)
-            }.padding(18)
+            }.padding(.horizontal,18).padding(.vertical,12)
         }.frame(width:610,height:630).background(Color.pane).tint(.sea)
             .interactiveDismissDisabled(testing)
             .sheet(isPresented:$importing) { ImportView(store:store) }
@@ -196,7 +195,7 @@ struct EditProfile: View {
                 Text("Gecko 使用自身浏览器标识。内存接口、音频和图形设置请查看「隐私保护」。")
                     .font(.callout).foregroundStyle(.secondary)
             }
-        }.formStyle(.grouped)
+        }.formStyle(.grouped).workspaceSwitch()
     }
 }
 
@@ -225,7 +224,7 @@ private struct RegionPanel: View {
                 Label("仅对本次启动生效，保留手动值。多语言地区可能推断不准，可只匹配时区。",systemImage:"globe")
                 Label("启动时查询一次，运行中不会跟随动态 IP 变化。查询失败会停止启动，不会改为直连。",systemImage:"exclamationmark.shield")
             }.foregroundStyle(Color.secondaryInk).lineSpacing(3).fixedSize(horizontal:false,vertical:true)
-        }.formStyle(.grouped)
+        }.formStyle(.grouped).workspaceSwitch()
     }
 }
 
@@ -353,22 +352,22 @@ private struct FirefoxPanel: View {
             Section {
                 // 两行展示关联限制，保持「严格」下 WebRTC 联动原因可见。
                 VStack(alignment:.leading,spacing:12) {
-                    HStack(spacing:24) {
+                    HStack(spacing:14) {
                         Toggle("禁用 WebGPU",isOn:flag(\.blockGPU))
                         Toggle("禁用网页定位",isOn:flag(\.blockLocation))
                         Toggle("禁用网页通知",isOn:$settings.blockNotifications)
                     }
-                    HStack(spacing:24) {
+                    HStack(spacing:14) {
                         Toggle("禁用媒体设备及屏幕共享",isOn:flag(\.blockMedia))
                         Toggle("禁用 WebRTC",isOn:Binding(get:{ settings.rtcDisabled(proxied:proxied) },
                                                           set:{ settings.blockRTC = $0 }))
                             .disabled(proxied || settings.mediaDisabled)
                     }
-                }.toggleStyle(.checkbox).padding(.vertical,3)
+                }.padding(.vertical,3)
                 Text("绑定代理或禁用媒体设备时会同时禁用 WebRTC。严格模式可能影响图片导出、音频和地图。CPU 上限只影响网页报告值。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
-        }.formStyle(.grouped)
+        }.formStyle(.grouped).workspaceSwitch()
     }
 }
 
@@ -395,13 +394,15 @@ private struct ProtectionPanel: View {
             HStack {
                 Text(label).font(.system(size:13,weight:.medium))
                 Spacer()
-                Toggle(label,isOn:enabled).labelsHidden().toggleStyle(.switch)
-                    .controlSize(.small).disabled(fixed)
+                if fixed { Image(systemName:"lock.fill").foregroundStyle(Color.secondaryInk).accessibilityLabel("已锁定") }
+                Toggle(label,isOn:enabled).labelsHidden().workspaceSwitch().disabled(fixed)
             }
             Text(description).font(.system(size:11)).foregroundStyle(Color.secondaryInk).lineLimit(2)
-        }.padding(.horizontal,13).frame(height:62)
-            .background(Color.surface,in:RoundedRectangle(cornerRadius:10))
-            .overlay(RoundedRectangle(cornerRadius:10).stroke(enabled.wrappedValue ? Color.sea.opacity(0.34) : Color.hairline))
+        }.padding(.horizontal,13).frame(height:64)
+            .background(Color.sea.opacity(enabled.wrappedValue ? 0.055 : 0),in:RoundedRectangle(cornerRadius:14))
+            .background(Color.surface,in:RoundedRectangle(cornerRadius:14))
+            .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(enabled.wrappedValue ? Color.sea.opacity(0.44) : Color.hairline).allowsHitTesting(false))
+            .animation(.easeOut(duration:0.16),value:enabled.wrappedValue)
     }
 
     var body: some View {
@@ -442,7 +443,7 @@ private struct ProtectionPanel: View {
                     Toggle("离线音频",isOn:flag(\.blockOfflineAudio))
                 }
             }
-            Grid(horizontalSpacing:10,verticalSpacing:9) {
+            Grid(horizontalSpacing:10,verticalSpacing:8) {
                 GridRow {
                     tile(.canvas,"阻止 Canvas 读取","保留绘图，可能影响图片导出或编辑")
                     tile(.webgl,"禁用 WebGL","可能影响三维渲染与地图")
@@ -467,7 +468,7 @@ private struct ProtectionPanel: View {
             Text("开关在下次启动时生效。若网站功能受影响，可逐项关闭保护。检测页只核对无需请求权限或联网就能验证的项目。")
                 .foregroundStyle(Color.secondaryInk).font(.callout).fixedSize(horizontal:false,vertical:true)
             Spacer(minLength:0)
-        }.padding(.horizontal,22).padding(.top,6)
+        }.padding(.horizontal,22).padding(.top,6).workspaceSwitch()
     }
 }
 
@@ -499,16 +500,16 @@ struct ImportView: View {
                     Button("返回修改") { preview = nil; problem = nil; selected.removeAll() }
                 }
                 Spacer()
-                Button("取消") { task?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+                Button("取消") { task?.cancel(); dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
                 if let preview {
                     Button("导入 \(selected.count) 个节点") {
                         do {
                             try store.add(preview.nodes.filter { selected.contains($0.id) })
                             dismiss()
                         } catch { problem = error.localizedDescription }
-                    }.disabled(selected.isEmpty).keyboardShortcut(.defaultAction)
+                    }.buttonStyle(ActionStyle()).disabled(selected.isEmpty).keyboardShortcut(.defaultAction)
                 } else {
-                    Button("解析预览") { parse() }
+                    Button("解析预览") { parse() }.buttonStyle(ActionStyle())
                         .disabled(busy || (mode == 0 ? source : address).trimmed.isEmpty)
                         .keyboardShortcut(.defaultAction)
                 }
@@ -526,10 +527,7 @@ struct ImportView: View {
     }
     private var sources: some View {
         VStack(alignment:.leading,spacing:13) {
-            Picker("",selection:$mode) {
-                Text("粘贴文本 / 文件").tag(0)
-                Text("HTTPS 订阅").tag(1)
-            }.pickerStyle(.segmented).labelsHidden()
+            LensPicker(label:"导入方式",value:$mode,items:[(0,"粘贴文本 / 文件"),(1,"HTTPS 订阅")])
             if mode == 0 {
                 HStack {
                     Text("Clash YAML、SS 链接或 Base64 内容").foregroundStyle(Color.secondaryInk)

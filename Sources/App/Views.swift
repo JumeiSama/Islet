@@ -19,7 +19,7 @@ extension Color {
     static let sea = adaptive(0x006F78,0x68E4DC)
     static let action = Color(nsColor:rgb(0x00757D))
     static let hairline = adaptive(0xDFE6ED,0x37424F)
-    // 使用不透明底色，避免彩色背景透过按钮造成同一操作在不同主题下有色差。
+    // 玻璃与不透明样式共用操作语义色，深浅模式单独取色。
     static let secondaryFill = adaptive(0xE8F2F3,0x273942)
     static let stopFill = adaptive(0xF8ECEE,0x352F39)
     static let danger = adaptive(0xB33142,0xFF9E9E)
@@ -31,23 +31,8 @@ private struct HoverFill: ViewModifier {
     @State private var hovered = false
     func body(content: Content) -> some View {
         content.background(hovered ? Color.sea.opacity(0.065) : .clear,in:RoundedRectangle(cornerRadius:9))
+            .animation(.easeOut(duration:0.14),value:hovered)
             .onHover { hovered = $0 }
-    }
-}
-
-struct ActionStyle: ButtonStyle {
-    var primary = true
-    var danger = false
-    @Environment(\.isEnabled) var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        let color: Color = danger ? .danger : .sea
-        return configuration.label.font(.system(size:13,weight:.semibold))
-            .foregroundStyle(primary ? .white : color)
-            .padding(.horizontal,13).frame(height:primary ? 34 : 32)
-            .background(primary ? Color.action : (danger ? Color.stopFill : Color.secondaryFill), in:RoundedRectangle(cornerRadius:9))
-            .modifier(HoverFill())
-            .opacity(enabled ? (configuration.isPressed ? 0.68 : 1) : 0.4)
-            .contentShape(Rectangle())
     }
 }
 
@@ -93,8 +78,8 @@ enum WorkspaceTheme: String, CaseIterable {
     }
     private var values:(rail:Int, canvas:Int, heading:Int, motif:Int) {
         switch self {
-        case .system,.white: (0xF1F3F6,0xFAFBFC,0xF4F6F8,0x536783)
-        case .graphite: (0x161B23,0x1A2029,0x1B212B,0xADC2D9)
+        case .system,.white: (0xE8F2F4,0xF6FAFB,0xF1F7F8,0x327D88)
+        case .graphite: (0x15232C,0x111B24,0x26343F,0xADC2D9)
         case .blue: (0xDFEAF8,0xF2F6FC,0xEBF2FA,0x416896)
         case .sage: (0xDDEDE6,0xF1F7F4,0xEBF4EF,0x396B60)
         case .iris: (0xEAE5F5,0xF7F5FB,0xF1EFF9,0x6B5C91)
@@ -111,9 +96,17 @@ enum WorkspaceTheme: String, CaseIterable {
 // 四块沿用同一颜色的不同明度，避免图案看起来像另一组操作按钮。
 private struct ProfileBadge:View {
     let id:UUID
-    let ink:Color
+    let motif:Color
+    // 不同环境沿用稳定的辅助色。与启停状态保持空间分离，颜色不承载状态含义。
+    private static let palette:[Color] = [.adaptive(0x5365C4,0x9CAEFF),.adaptive(0x8C59B6,0xD5A4FF),
+            .adaptive(0xA46439,0xF6B878),.adaptive(0x197C98,0x83D4EF),.adaptive(0x267765,0x78DBBF)]
+    private var ink:Color {
+        let index = Int(id.uuid.0) % (Self.palette.count+1)
+        return index == 0 ? motif : Self.palette[index-1]
+    }
     var body:some View {
         Canvas { context, _ in
+            let ink = self.ink
             let seed = id.uuid.0
             for i in 0..<4 {
                 let corner = Int((seed >> (2*i)) & 3)
@@ -133,7 +126,7 @@ private struct ProfileBadge:View {
                 }
                 context.fill(piece,with:.color(ink.opacity([1,0.57,0.72,0.92][i])))
             }
-        }.frame(width:31,height:31).background(ink.opacity(0.09),in:RoundedRectangle(cornerRadius:8))
+        }.frame(width:31,height:31).padding(2).background(ink.opacity(0.11),in:RoundedRectangle(cornerRadius:11))
             .accessibilityHidden(true)
     }
 }
@@ -158,6 +151,8 @@ struct RootView: View {
     @AppStorage("workspaceTheme") private var appearance = WorkspaceTheme.system
     @Environment(\.colorScheme) private var systemScheme
     private var theme:WorkspaceTheme { appearance.resolved(systemScheme) }
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var sidebarSelection
     @State private var page = Page.profiles
     @State private var search = ""
     @State private var group:String?
@@ -181,10 +176,13 @@ struct RootView: View {
     var body: some View {
         HStack(spacing:0) {
             if !collapsed {
-                sidebar.frame(width:208).background(theme.rail)
+                sidebar.frame(width:208)
+                    .background(LinearGradient(colors:[theme.rail,theme.motif.opacity(0.09)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                    .background(theme.rail)
+                    .transition(.move(edge:.leading).combined(with:.opacity))
                 Color.hairline.frame(width:1)
             }
-            VStack(alignment:.leading,spacing:20) {
+            VStack(alignment:.leading,spacing:16) {
                 header
                 if let text = store.notice { notice(text) }
                 switch page {
@@ -196,9 +194,9 @@ struct RootView: View {
                 case .windows: WindowPanel(store:store)
                 case .about: about
                 }
-            }.padding(.horizontal,26).padding(.top,41).padding(.bottom,26)
+            }.padding(.horizontal,26).padding(.top,38).padding(.bottom,20)
                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                .background(theme.canvas)
+                .background(LinearGradient(colors:[theme.rail,theme.canvas,theme.canvas],startPoint:.topLeading,endPoint:.bottomTrailing))
         }
         .foregroundStyle(Color.ink).tint(Color.sea)
         .frame(minWidth:1000,minHeight:620)
@@ -243,11 +241,11 @@ struct RootView: View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:10) {
                 Mark()
-                VStack(alignment:.leading,spacing:1) {
-                    Text("Islet").font(.system(size:21,weight:.bold)).tracking(-0.7)
+                VStack(alignment:.leading,spacing:2) {
+                    Text("Islet").font(.system(size:23,weight:.bold)).tracking(-0.7)
                     Text("屿境浏览器").font(.system(size:11)).foregroundStyle(Color.secondaryInk)
                 }
-            }.padding(.leading,11).padding(.bottom,29)
+            }.padding(.leading,11).padding(.bottom,22)
             sideTitle("工作空间")
             ForEach(Page.allCases,id:\.self) { item in
                 let count = item == .profiles ? store.library.profiles.count : item == .proxies ? store.library.nodes.count : nil
@@ -262,7 +260,7 @@ struct RootView: View {
             ScrollView {
                 LazyVStack(spacing:1) {
                     ForEach(folders.keys.sorted(),id:\.self) { key in
-                        sideButton(key.isEmpty ? "未分组" : key,"folder",folders[key]?.count,group == key) {
+                        sideButton(key.isEmpty ? "未分组" : key,"folder.fill",folders[key]?.count,group == key) {
                             page = .profiles
                             group = key
                         }
@@ -291,8 +289,10 @@ struct RootView: View {
                     Image(systemName:"circle.lefthalf.filled").font(.system(size:16)).frame(width:30,height:30)
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .accessibilityLabel("工作区外观").help("工作区外观 · " + appearance.name)
-            }.padding(.leading,12).help("Mihomo v1.19.35 · Apple Silicon")
-        }.padding(.horizontal,13).padding(.top,44).padding(.bottom,22)
+            }.padding(.leading,10).padding(.vertical,10)
+                .background(Color.surface.opacity(0.58),in:RoundedRectangle(cornerRadius:16))
+                .help("Mihomo v1.19.35 · Apple Silicon")
+        }.padding(.horizontal,13).padding(.top,40).padding(.bottom,14)
     }
     private func sideTitle(_ title:String) -> some View {
         Text(title).font(.system(size:12,weight:.medium)).foregroundStyle(Color.secondaryInk)
@@ -300,7 +300,9 @@ struct RootView: View {
     }
     private func sideButton(_ title:String,_ icon:String,_ count:Int?,_ selected:Bool,
                             action:@escaping () -> Void) -> some View {
-        Button(action:action) {
+        Button {
+            withAnimation(still ? nil : .spring(duration:0.28,bounce:0.1)) { action() }
+        } label: {
             HStack(spacing:10) {
                 Image(systemName:icon).symbolVariant(selected ? .fill : .none).font(.system(size:15))
                     .frame(width:19).foregroundStyle(selected ? Color.sea : Color.secondaryInk)
@@ -312,20 +314,26 @@ struct RootView: View {
                 }
             }.padding(.horizontal,12).frame(height:38)
                 .foregroundStyle(selected ? Color.sea : Color.ink)
-                .background(selected ? Color.surface : .clear,in:RoundedRectangle(cornerRadius:10))
+                .background {
+                    if selected {
+                        Capsule().fill(Color.surface)
+                            .shadow(color:.black.opacity(0.07),radius:4,y:2)
+                            .matchedGeometryEffect(id:"sidebar",in:sidebarSelection)
+                    }
+                }
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).modifier(HoverFill()).help(title).accessibilityAddTraits(selected ? .isSelected : [])
+        }.buttonStyle(QuietPress()).help(title).accessibilityAddTraits(selected ? .isSelected : [])
     }
     private var header: some View {
         HStack {
-            Button { collapsed.toggle() } label: {
-                Image(systemName:"sidebar.left").font(.system(size:17)).frame(width:28,height:30)
-            }.buttonStyle(.plain).foregroundStyle(Color.secondaryInk)
+            Button { withAnimation(still ? nil : .easeInOut(duration:0.22)) { collapsed.toggle() } } label: {
+                Image(systemName:"sidebar.left").font(.system(size:17)).frame(width:36,height:36).background(Color.surface.opacity(0.8),in:Circle())
+            }.buttonStyle(QuietPress()).foregroundStyle(Color.secondaryInk)
                 .keyboardShortcut("s",modifiers:[.command,.control])
                 .help("切换侧栏").accessibilityLabel("切换侧栏")
             VStack(alignment:.leading,spacing:5) {
                 Text(group.map { $0.isEmpty ? "未分组" : $0 } ?? page.rawValue)
-                    .font(.system(size:23,weight:.bold)).lineLimit(1)
+                    .font(.system(size:25,weight:.bold)).lineLimit(1)
                 if page != .profiles {
                     Text(page == .templates ? "从已有环境保存设置，用于新建、批量创建或更新同类环境。" :
                     page == .engines ? "管理自编译浏览器版本，不改动系统浏览器或独立 QA 内核。" :
@@ -350,21 +358,23 @@ struct RootView: View {
         HStack {
             Label(text,systemImage:"checkmark.circle.fill")
             Spacer()
-            Button { store.notice = nil } label: { Image(systemName:"xmark") }.buttonStyle(.plain).accessibilityLabel("关闭提示")
+            Button { store.notice = nil } label: { Image(systemName:"xmark") }.buttonStyle(QuietPress()).accessibilityLabel("关闭提示")
         }.foregroundStyle(Color.sea).padding(12).background(Color.sea.opacity(0.08),in:RoundedRectangle(cornerRadius:9))
     }
     private var searchBar: some View {
         HStack {
             Button { searching = true } label: {
                 Image(systemName:"magnifyingglass").foregroundStyle(Color.secondaryInk)
-            }.buttonStyle(.plain).keyboardShortcut("f").accessibilityLabel("搜索")
+            }.buttonStyle(QuietPress()).keyboardShortcut("f").accessibilityLabel("搜索")
             TextField(page == .profiles ? "搜索环境、分组或代理" : "搜索名称、协议或服务器",text:$search).textFieldStyle(.plain).focused($searching)
             if !search.isEmpty {
-                Button { search = "" } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).accessibilityLabel("清除搜索")
+                Button { search = "" } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(QuietPress()).accessibilityLabel("清除搜索")
             }
-        }.padding(.horizontal,12).frame(width:257,height:34)
-            .background(Color.surface,in:RoundedRectangle(cornerRadius:9))
-            .overlay(RoundedRectangle(cornerRadius:9).stroke(searching ? Color.sea : Color.hairline))
+        }.padding(.horizontal,12).frame(width:266,height:36)
+            .background(Color.surface,in:Capsule())
+            .overlay(Capsule().strokeBorder(searching ? Color.sea : Color.hairline,lineWidth:searching ? 2 : 1).allowsHitTesting(false))
+            .shadow(color:Color.sea.opacity(searching ? 0.12 : 0),radius:5)
+            .animation(still ? nil : .easeOut(duration:0.16),value:searching)
     }
     // 先按组和搜索过滤，再从同一份结果计算三个计数，避免筛选后数字与行数对不上。
     private var scoped:[Profile] {
@@ -376,21 +386,9 @@ struct RootView: View {
         }
     }
     private func statusFilter(_ counts:[Int]) -> some View {
-        HStack(spacing:2) {
-            ForEach(0..<3,id:\.self) { i in
-                Button { filtering = i } label: {
-                    HStack(spacing:6) {
-                        Text(["全部","运行中","未启动"][i])
-                        Text(String(counts[i])).monospacedDigit()
-                    }.font(.system(size:13,weight:filtering == i ? .semibold : .regular))
-                        .frame(height:29).padding(.horizontal,12)
-                        .foregroundStyle(filtering == i ? Color.sea : Color.secondaryInk)
-                        .background(filtering == i ? Color.surface : .clear,in:RoundedRectangle(cornerRadius:7))
-                        .shadow(color:filtering == i ? .black.opacity(0.07) : .clear,radius:2,y:1)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain).modifier(HoverFill()).accessibilityAddTraits(filtering == i ? .isSelected : [])
-            }
-        }.padding(3).background(Color.pane,in:RoundedRectangle(cornerRadius:10))
+        LensPicker(label:"环境状态",value:$filtering,
+                   items:[(0,"全部  \(counts[0])"),(1,"运行中  \(counts[1])"),(2,"未启动  \(counts[2])")],
+                   expand:false)
     }
     private var profiles: some View {
         let results = scoped
@@ -439,10 +437,10 @@ struct RootView: View {
                 if !store.states.isEmpty {
                     Button("停止全部环境") {
                         for id in Array(store.states.keys) { Task { await store.stop(id) } }
-                    }.buttonStyle(.plain).foregroundStyle(Color.sea)
+                    }.buttonStyle(QuietPress()).foregroundStyle(Color.sea)
                 } else if store.library.nodes.isEmpty {
                     Button("导入 Clash 代理  →") { page = .proxies; group = nil; importing = true }
-                        .buttonStyle(.plain).foregroundStyle(Color.sea)
+                        .buttonStyle(QuietPress()).foregroundStyle(Color.sea)
                 }
             }.font(.system(size:12))
         }.onChange(of:editable) { _,ids in selection.formIntersection(ids) }
@@ -462,7 +460,7 @@ struct RootView: View {
             })).labelsHidden().toggleStyle(.checkbox).frame(width:18)
                 .disabled(state != nil || store.testing == p.id).help("选择已停止的环境进行批量修改")
             HStack(spacing:10) {
-                ProfileBadge(id:p.id,ink:theme.motif)
+                ProfileBadge(id:p.id,motif:theme.motif)
                 twoLines(p.name, p.group.isEmpty ? "未分组" : p.group)
             }.frame(maxWidth:.infinity,alignment:.leading)
             twoLines(p.browser == .firefoxDev ? "Firefox Dev" : p.browser.rawValue, detail)
@@ -475,15 +473,15 @@ struct RootView: View {
                 Text(state ?? "未启动").font(.system(size:12))
             }.foregroundStyle(state == nil ? Color.secondaryInk : .online)
                 .padding(.vertical,4).padding(.horizontal,6)
-                .background(state == nil ? Color.clear : Color.online.opacity(0.09),in:Capsule())
+                .background(state == nil ? Color.secondaryInk.opacity(0.065) : Color.online.opacity(0.11),in:Capsule())
                 .frame(width:83,alignment:.leading)
             HStack(spacing:10) {
                 if state == nil {
                     Button { Task { await store.start(p) } } label: { Label("启动",systemImage:"play.fill") }
-                        .buttonStyle(ActionStyle(primary:false))
+                        .buttonStyle(ActionStyle(primary:false,compact:true))
                 } else {
                     Button { Task { await store.stop(p.id) } } label: { Label("停止",systemImage:"stop.fill") }
-                        .buttonStyle(ActionStyle(primary:false,danger:true)).disabled(state != "运行中")
+                        .buttonStyle(ActionStyle(primary:false,danger:true,compact:true)).disabled(state != "运行中")
                 }
                 Menu {
                     if state == "运行中" { Button("显示窗口") { store.focus(p.id) } }
@@ -502,7 +500,7 @@ struct RootView: View {
                     Divider()
                     Button("移除环境",role:.destructive) { deleteProfile = p }.disabled(state != nil)
                 } label: { Image(systemName:"ellipsis").frame(width:28,height:28) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("更多操作")
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("\(p.name)的更多操作").help("更多操作")
             }.frame(width:114,alignment:.leading)
         }.padding(.horizontal,15).frame(height:66).lineLimit(1)
             .modifier(HoverFill())
@@ -561,12 +559,12 @@ struct RootView: View {
                                             .help("通过此节点请求 " + ProxyCheck.target)
                                         Button { editing = Profile(name:String(n.name.prefix(60)),proxy:n.id) } label: {
                                             Image(systemName:"plus.square").frame(width:24,height:24)
-                                        }.buttonStyle(.plain).help("使用此代理新建环境")
+                                        }.buttonStyle(QuietPress()).help("使用此代理新建环境")
                                         Button { deleteNode = n } label: { Image(systemName:"trash").frame(width:24,height:24) }
-                                            .buttonStyle(.plain).foregroundStyle(Color.secondaryInk)
+                                            .buttonStyle(QuietPress()).foregroundStyle(Color.secondaryInk)
                                             .disabled(store.checking == n.id).help("删除节点")
                                     }.frame(width:160)
-                                }.padding(.horizontal,15).frame(height:58)
+                                }.padding(.horizontal,15).frame(height:58).modifier(HoverFill())
                                 Divider().opacity(0.45)
                             }
                         }
@@ -608,7 +606,7 @@ struct RootView: View {
                                         item == appearance ? Color.sea : Color.hairline,lineWidth:item == appearance ? 2 : 1))
                                 Text(item.name).font(.system(size:12))
                             }.padding(3).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel(item.name)
+                        }.buttonStyle(QuietPress()).accessibilityLabel(item.name)
                             .accessibilityAddTraits(appearance == item ? .isSelected : [])
                     }
                 }
@@ -633,7 +631,7 @@ struct RootView: View {
                     }
                 }
                 Divider()
-                Text("Islet  0.8.0  ·  Mihomo  1.19.35").fontWeight(.semibold)
+                Text("Islet  0.8.1  ·  Mihomo  1.19.35").fontWeight(.semibold)
                 Label(KernelQA.available ? "Gecko QA 内核已就绪，可在环境中运行本机测试" : "未检测到 Gecko-QA 文件夹",
                       systemImage:KernelQA.available ? "checkmark.circle" : "exclamationmark.circle")
                     .foregroundStyle(KernelQA.available ? Color.sea : Color.secondaryInk)
@@ -646,10 +644,6 @@ struct RootView: View {
 }
 
 private extension View {
-    func board() -> some View {
-        self.background(Color.surface).clipShape(RoundedRectangle(cornerRadius:14))
-            .overlay(RoundedRectangle(cornerRadius:14).stroke(Color.hairline))
-    }
     func tableHeading(_ background:Color) -> some View {
         self.font(.system(size:12,weight:.medium)).foregroundStyle(Color.secondaryInk)
             .padding(.horizontal,15).frame(height:38).background(background)

@@ -15,11 +15,11 @@ struct TemplateForm:View {
             if !problem.isEmpty { Text(problem).foregroundStyle(Color.danger) }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("取消") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
                 Button("保存模板") {
                     do { try store.saveTemplate(name:name,source:source); store.notice = "模板已保存，可从环境模板或批量管理使用。"; dismiss() }
                     catch { problem = error.localizedDescription }
-                }.keyboardShortcut(.defaultAction)
+                }.buttonStyle(ActionStyle()).keyboardShortcut(.defaultAction)
             }
         }.padding(24).frame(width:440)
     }
@@ -74,7 +74,7 @@ struct TemplateCenter:View {
                             }
                             Button("删除模板",role:.destructive) { deleting = item }
                         }.frame(width:82)
-                    }.padding(18).background(Color.surface,in:RoundedRectangle(cornerRadius:14))
+                    }.padding(18).board()
                 }
             }
         }
@@ -145,7 +145,7 @@ struct EngineCenter:View {
                         remote = store.library.remoteFeed ?? KernelFeed.online.absoluteString
                         choosingRemote = true
                     }
-                }.disabled(store.updating != nil || validating)
+                }.padding(18).board().disabled(store.updating != nil || validating)
                 ForEach(KernelFeed.browsers,id:\.self) { b in row(b).disabled(validating) }
                 Text("开启后立即检查，此后每 12 小时检查一次，仅在管理器运行时执行。更新在下次启动环境时生效。回退不还原浏览器数据，旧内核可能无法读取新版资料，切换前请备份。")
                     .foregroundStyle(Color.secondaryInk).lineSpacing(3).fixedSize(horizontal:false,vertical:true)
@@ -186,7 +186,7 @@ struct EngineCenter:View {
                         try store.setAutomatic(b,on)
                         if on { Task { await store.checkEngine(b,automatic:true) } }
                     } catch { store.error = error.localizedDescription }
-                })).toggleStyle(.switch).controlSize(.small)
+                })).workspaceSwitch()
                 Menu("切换与回退") {
                     if let original { Button(original+" · 随包或本机") { choice = Switch(browser:b,release:nil) }.disabled(track.active == nil) }
                     ForEach(track.installed,id:\.sha256) { item in
@@ -202,7 +202,7 @@ struct EngineCenter:View {
             }
             if let checked = track.checked { Text("上次检查 " + checked.formatted()).foregroundStyle(Color.secondaryInk) }
             if store.inUse(b) { Text("请先停止该内核的所有环境再切换版本。").foregroundStyle(Color.secondaryInk) }
-        }.padding(18).background(Color.surface,in:RoundedRectangle(cornerRadius:14))
+        }.padding(18).board()
     }
 }
 
@@ -304,7 +304,7 @@ struct DeploymentForm:View {
             if !problem.isEmpty { Text(problem).foregroundStyle(Color.danger) }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("取消") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
                 if let entry {
                     Button(selected.isEmpty && store.library.deployments?.contains(where:{ $0.id == entry.id }) == true ? "撤销分配" : "保存分配") {
                         do {

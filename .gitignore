@@ -7,3 +7,5 @@ dist/
 Site/*.zip
 __pycache__/
 *.pyc
+
+Site/node_modules/

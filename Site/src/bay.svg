@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 920" preserveAspectRatio="none">
+  <!-- 远近山脊分层，给正中的标题和应用预览留出一条明亮的水面。 -->
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#b8ddfa"/><stop offset=".36" stop-color="#e2f4fe"/>
+      <stop offset=".55" stop-color="#fff9e5"/><stop offset="1" stop-color="#f5fbff"/>
+    </linearGradient>
+    <radialGradient id="haze"><stop stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="coast" x2=".1" y2="1"><stop stop-color="#367888"/><stop offset="1" stop-color="#74bdbb"/></linearGradient>
+    <linearGradient id="water" x2="0" y2="1"><stop stop-color="#a5dbdd"/><stop offset=".48" stop-color="#57b9c7"/><stop offset="1" stop-color="#c3e7f2"/></linearGradient>
+    <linearGradient id="reef" x2="0" y2="1"><stop stop-color="#1e5667"/><stop offset="1" stop-color="#317b82"/></linearGradient>
+    <linearGradient id="reflection" x2="0" y2="1"><stop stop-color="#195d68" stop-opacity=".48"/><stop offset="1" stop-color="#35959d" stop-opacity="0"/></linearGradient>
+    <path id="fir" d="M0 0l-5 16 2-1-5 11 4-2-7 14 9-2v7h4v-7l9 2-7-14 4 2-5-11 2 1z"/>
+    <g id="trees">
+      <use href="#fir" transform="translate(0 11) scale(.8)"/><use href="#fir" x="10"/><use href="#fir" transform="translate(20 15) scale(.7)"/>
+      <use href="#fir" transform="translate(32 -8) scale(1.2)"/><use href="#fir" transform="translate(45 7) scale(.87)"/>
+    </g>
+    <path id="gull" d="M0 1q8-3 15 4Q21-4 31-3q-9 2-15 12Q9 2 0 1" fill="#27546a"/>
+    <g id="ripple" fill="#fff">
+      <path d="M0 0l123 1-54 2zM73 18l70 1-29 1zM-14 34l74 1-16 2zM157 7l44 1-27 1zM89 44l114 2-65 1z"/>
+    </g>
+  </defs>
+  <rect width="1600" height="920" fill="url(#sky)"/>
+  <ellipse cx="800" cy="235" rx="700" ry="470" fill="url(#haze)"/>
+  <ellipse cx="1324" cy="302" rx="240" ry="210" fill="url(#haze)"/>
+  <circle cx="1324" cy="302" r="51" fill="#fffef2"/>
+  <g fill="#fff" opacity=".55">
+    <path d="M0 185Q32 174 84 177q43-18 92-2 52 0 138 13L0 190Z"/>
+    <path d="M1030 223q87-10 125-9 71-30 133 1 82 0 186 11z"/>
+    <path d="M1600 142q-66-9-93 2-52-5-124 9h217zM0 288q128-11 173 2l176 5H0"/>
+  </g>
+  <use href="#gull" transform="translate(289 226) rotate(-12) scale(.78)"/>
+  <use href="#gull" transform="translate(323 210) rotate(9) scale(.53)"/>
+  <use href="#gull" transform="translate(258 247) rotate(-4) scale(.42)"/>
+  <path fill="#c7e1e9" d="M0 298l142 12 57 28 44-8 55 7 46 27 54 13 37-1 57 22 113 12 129 64 232-52 51-23 43 3 72-37 19 4 57-23 59 7 40-10 49 5 98-27 146-11v208H0Z"/>
+  <path fill="#90c7d6" d="M0 271l55-5 33 12 63 45 25-1 54 33 57 7 63 34 89 12 54 26 126 31 37 47H0ZM1600 258l-55 40-37-4-46 21-28 4-39 33-27-4-58 10-42 29-36-3-70 25-34-5-79 44-112 58h663Z"/>
+  <path fill="#68a6bb" d="M0 328l55-6 26 13 56 5 78 42 37 2 66 32 60 9 35 21 114 32 22 40H0ZM1600 321l-79-2-33 17-63 9-56 24-54 32-76 8-40 23-78 24-108 61h587Z"/>
+  <path fill="url(#coast)" d="M0 325l34 11 69 49 46 10 31 22 61 6 30 21 94 28 41 20H0ZM1600 318l-82 48-18 26-38 7-27 17-70 15-57 36-77 19 369 16z"/>
+  <rect y="486" width="1600" height="434" fill="url(#water)"/>
+  <ellipse cx="800" cy="503" rx="780" ry="275" fill="url(#haze)"/>
+  <path fill="url(#reflection)" d="M0 522h368l-117 28 22 5-114 22 44 4-203 74ZM1600 526h-298l75 35-21 4 146 24-37 6 135 43Z"/>
+  <path fill="#fff" opacity=".56" d="M0 486h1600l-539 6-855-2zM0 504l450 1-425 3zM1600 510l-357 1 310 2z"/>
+  <g fill="url(#reef)">
+    <path d="M0 393l43 11 51 46 66 12 33 31 38 1 47 16 60 9 30 7-180 3L0 523Z"/>
+    <path d="M1600 395l-67 39-16 28-34 14-12 12-66 12-32 15-63 10 68 6 222-1Z"/>
+  </g>
+  <g fill="#245d69">
+    <use href="#trees" transform="translate(0 365) scale(1.4)"/><use href="#trees" x="54" y="410"/>
+    <use href="#trees" transform="translate(90 412) scale(1.2)"/><use href="#trees" x="128" y="431"/>
+    <use href="#trees" transform="translate(171 462) scale(.76)"/><use href="#trees" transform="translate(209 475) scale(.54)"/>
+    <use href="#trees" transform="translate(1399 483) scale(.45)"/><use href="#trees" transform="translate(1482 448) scale(.76)"/>
+    <use href="#trees" transform="translate(1521 410)"/><use href="#trees" transform="translate(1554 355) scale(1.65)"/>
+  </g>
+  <!-- 灯塔、帆和水纹均为本地矢量，缩放时保留轮廓。 -->
+  <g transform="translate(1455 427)">
+    <path fill="#fff9eb" d="M-8 15H8l6 54h-28z"/><path fill="#b9d5db" d="M3 16h5l6 53H5z"/>
+    <path fill="#ed7859" d="M-10 40h20l2 11h-24zM-12 4L0-5 12 4z"/>
+    <path fill="#24455b" d="M-12 14h24v5h-24zM-8 4H8v10H-8zM-2 26h4v6h-4zM-2 58h4v9h-4z"/>
+    <path fill="#ffe4a6" d="M-5 5h10v8H-5z"/>
+  </g>
+  <g opacity=".62">
+    <use href="#ripple" x="39" y="545"/><use href="#ripple" x="1395" y="565"/>
+    <use href="#ripple" transform="translate(96 644) scale(1.45 .8)"/><use href="#ripple" x="1349" y="720"/>
+    <use href="#ripple" x="-81" y="778"/><use href="#ripple" x="1511" y="660"/>
+  </g>
+  <g transform="translate(153 558)">
+    <path d="M0 0l-25 45H0zM3 9v36h18z" fill="#fffdf0"/><path d="M-29 48h56l-9 7h-39z" fill="#244f65"/>
+    <path d="M-31 58H29L5 61l7 16-26-3 6-13z" fill="#fff" opacity=".45"/>
+  </g>
+</svg>
