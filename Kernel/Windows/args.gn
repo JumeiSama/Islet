@@ -1,0 +1,9 @@
+# 非组件版由上游 Windows 归档目标收集依赖，不依赖远程执行或品牌私有资源。
+target_os = "win"
+target_cpu = "x64"
+is_debug = false
+is_component_build = false
+is_chrome_branded = false
+use_remoteexec = false
+chrome_pgo_phase = 0
+symbol_level = 0

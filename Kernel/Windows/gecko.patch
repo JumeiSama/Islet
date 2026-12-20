@@ -1,0 +1,100 @@
+--- a/browser/branding/unofficial/configure.sh
++++ b/browser/branding/unofficial/configure.sh
+@@ -2,5 +2,5 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+-MOZ_APP_DISPLAYNAME=Nightly
++MOZ_APP_DISPLAYNAME=IsletGecko
+ MOZ_MACBUNDLE_ID=nightlyunofficial
+--- a/browser/branding/unofficial/branding.nsi
++++ b/browser/branding/unofficial/branding.nsi
+@@ -8,8 +8,8 @@
+ 
+ # BrandFullNameInternal is used for some registry and file system values
+ # instead of BrandFullName and typically should not be modified.
+-!define BrandFullNameInternal "Mozilla Developer Preview"
+-!define BrandFullName         "Mozilla Developer Preview"
++!define BrandFullNameInternal "IsletGecko"
++!define BrandFullName         "IsletGecko"
+ !define CompanyName           "mozilla.org"
+ !define URLInfoAbout          "https://www.mozilla.org"
+ !define HelpLink              "https://support.mozilla.org"
+--- a/browser/branding/unofficial/locales/en-US/brand.ftl
++++ b/browser/branding/unofficial/locales/en-US/brand.ftl
+@@ -16,12 +16,12 @@
+ ## For further details, consult:
+ ## https://mozilla-l10n.github.io/styleguides/mozilla_general/#brands-copyright-and-trademark
+ 
+--brand-shorter-name = Nightly
+--brand-short-name = Nightly
+--brand-shortcut-name = Nightly
+--brand-full-name = Nightly
++-brand-shorter-name = IsletGecko
++-brand-short-name = IsletGecko
++-brand-shortcut-name = IsletGecko
++-brand-full-name = IsletGecko
+ # This brand name can be used in messages where the product name needs to
+ # remain unchanged across different versions (Nightly, Beta, etc.).
+--brand-product-name = Firefox
++-brand-product-name = IsletGecko
+ -vendor-short-name = Mozilla
+ trademarkInfo = { " " }
+--- a/browser/branding/unofficial/locales/en-US/brand.properties
++++ b/browser/branding/unofficial/locales/en-US/brand.properties
+@@ -2,6 +2,6 @@
+ # License, v. 2.0. If a copy of the MPL was not distributed with this
+ # file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ 
+-brandShorterName=Nightly
+-brandShortName=Nightly
+-brandFullName=Nightly
++brandShorterName=IsletGecko
++brandShortName=IsletGecko
++brandFullName=IsletGecko
+--- a/modules/libpref/init/StaticPrefList.yaml
++++ b/modules/libpref/init/StaticPrefList.yaml
+@@ -20991,7 +20991,7 @@
+ 
+ - name: webgl.enable-debug-renderer-info
+   type: RelaxedAtomicBool
+-  value: true
++  value: false
+   mirror: always
+ 
+ - name: webgl.enable-draft-extensions
+--- a/dom/webidl/OfflineAudioContext.webidl
++++ b/dom/webidl/OfflineAudioContext.webidl
+@@ -16,6 +16,7 @@
+ };
+ 
+ [Pref="dom.webaudio.enabled",
++ Func="mozilla::dom::AudioContext::IsletOfflineEnabled",
+  Exposed=Window]
+ interface OfflineAudioContext : BaseAudioContext {
+     [Throws]
+--- a/dom/media/webaudio/AudioContext.cpp
++++ b/dom/media/webaudio/AudioContext.cpp
+@@ -258,6 +258,12 @@
+   return true;
+ }
+ 
++// 仅限制 Window 的离线音频接口，保留实时播放和 Web Audio 原生总开关。
++/* static */ bool AudioContext::IsletOfflineEnabled(JSContext*, JSObject*) {
++  MOZ_ASSERT(NS_IsMainThread());
++  return !Preferences::GetBool("islet.privacy.blockOfflineAudio", false);
++}
++
+ /* static */
+ already_AddRefed<AudioContext> AudioContext::Constructor(
+     const GlobalObject& aGlobal, const AudioContextOptions& aOptions,
+--- a/dom/media/webaudio/AudioContext.h
++++ b/dom/media/webaudio/AudioContext.h
+@@ -139,6 +139,7 @@
+ 
+  public:
+   typedef uint64_t AudioContextId;
++  static bool IsletOfflineEnabled(JSContext*, JSObject*);
+ 
+   NS_DECL_ISUPPORTS_INHERITED
+   NS_DECL_CYCLE_COLLECTION_CLASS_INHERITED(AudioContext, DOMEventTargetHelper)

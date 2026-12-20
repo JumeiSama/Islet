@@ -33,3 +33,66 @@ jobs:
           path: bridge/
           if-no-files-found: error
           retention-days: 3
+  desktop:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build WinUI 3 and fetch verified Mihomo
+        run: |
+          python -B Kernel/Windows/test_windows.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet new globaljson --sdk-version 8.0.100 --roll-forward latestFeature
+          dotnet publish Windows/Islet.csproj -c Release -r win-x64 -p:Platform=x64 -o "$PWD/out" --self-contained true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./Windows/FetchMihomo.ps1 -Destination "$PWD/out"
+          ./out/mihomo.exe -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winui
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+  acceptance:
+    needs: [bridge, desktop]
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: winui
+          path: Islet
+      - uses: actions/download-artifact@v4
+        with:
+          name: swift-win-x64
+          path: Islet/bridge
+      - name: Validate portable installation on a fresh Windows host
+        run: |
+          $ErrorActionPreference = "Stop"
+          $app = Start-Process "$PWD/Islet/Islet.exe" -ArgumentList '--self-test' -PassThru
+          try {
+            if (!$app.WaitForExit(125000)) { throw "Timeout in Windows acceptance" }
+            if ($app.ExitCode -ne 0) { throw "Islet exited with $($app.ExitCode)" }
+            if (!(Test-Path Islet/self-test.log)) { throw "Missing report" }
+            Move-Item Islet/self-test.log Windows-acceptance.txt
+          } finally {
+            if (Test-Path Islet/self-test.log) {Get-Content Islet/self-test.log}
+            if (Test-Path Windows-acceptance.txt) {Get-Content Windows-acceptance.txt}
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+            Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-4)} -ErrorAction SilentlyContinue | Where-Object Message -match 'Islet.exe' | Select-Object -First 3 -ExpandProperty Message
+          }
+          7z a -tzip -mx=5 Islet-Windows-x64.zip Islet | Out-Null
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-FileHash Islet-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Islet-Windows-x64
+          path: |
+            Islet-Windows-x64.zip
+            Windows-acceptance.txt
+          if-no-files-found: error

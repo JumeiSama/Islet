@@ -1,0 +1,46 @@
+"""无网络、无浏览器的包装检查，可在 windows-2022 或本地运行。"""
+from pathlib import Path
+import tempfile
+import unittest
+
+import build
+import verify
+
+
+class PackageTests(unittest.TestCase):
+    def test_layout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            # 仅构造解析所需的文件头，不把这些占位文件当作真实二进制运行。
+            pe = b"MZ".ljust(60, b"\0") + b"\x40\0\0\0PE\0\0\x64\x86"
+            for engine, brand in verify.BRANDS.items():
+                app = root / "Kernels" / brand
+                for name in verify.FILES[engine]:
+                    path = app / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(pe)
+                if engine == "gecko":
+                    (app / "application.ini").write_text(
+                        "Name=IsletGecko\nCodeName=IsletGecko\nVersion=162.0.1\n")
+                verify.check_layout(app, engine)
+                exe = app / verify.FILES[engine][0]
+                exe.write_bytes(pe[:-2] + b"\x4c\x01")
+                with self.assertRaises(ValueError):
+                    verify.check_layout(app, engine)
+                exe.write_bytes(pe)
+                before = verify.inventory(root)
+                (app / verify.FILES[engine][-1]).unlink()
+                self.assertNotEqual(before, verify.inventory(root))
+                with self.assertRaises(ValueError):
+                    verify.check_layout(app, engine)
+
+    def test_pins(self):
+        self.assertEqual(len(bytes.fromhex(build.SHA512)), 64)
+        self.assertEqual(len(bytes.fromhex(build.REV)), 20)
+        for engine in verify.BRANDS:
+            patch = (build.HERE / (engine + ".patch")).read_text(encoding="utf-8")
+            self.assertIn(verify.BRANDS[engine], patch)
+
+
+if __name__ == "__main__":
+    unittest.main()
