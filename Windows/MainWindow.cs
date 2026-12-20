@@ -16,8 +16,8 @@ internal sealed partial class MainWindow : Window
     private readonly BrowserRuntime runtime;
     private readonly ExtensionCenter extensions;
     private readonly KernelCenter kernels;
-    private readonly NavigationView nav = new() { IsSettingsVisible=false, IsBackButtonVisible=NavigationViewBackButtonVisible.Collapsed,
-        PaneDisplayMode=NavigationViewPaneDisplayMode.Left, OpenPaneLength=222, IsPaneOpen=true };
+    private readonly Grid nav = new();
+    private readonly StackPanel menu = new() { Spacing=5, Margin=new Thickness(12,18,12,18) };
     private readonly ContentControl host = new() { HorizontalContentAlignment=HorizontalAlignment.Stretch, VerticalContentAlignment=VerticalAlignment.Stretch };
     private readonly InfoBar info = new() { Severity=InfoBarSeverity.Error };
     private readonly TextBlock heading = Label("浏览器环境",26,true);
@@ -26,7 +26,7 @@ internal sealed partial class MainWindow : Window
     private string current="浏览器环境", search="";
     private string? group;
     private int filter;
-    private bool closing, closed, rebuilding, editing;
+    private bool closing, closed, editing;
     private static readonly string[] names = ["浏览器环境","环境模板","内核管理","代理池","扩展中心","窗口同步","本机设置"];
     private static readonly string[] icons = ["\uE80A","\uE8C8","\uE950","\uE774","\uEA86","\uE8B9","\uE713"];
     private static readonly string[] looks = ["跟随系统","瓷白","石墨","雾蓝","松绿","藤紫","砂金"];
@@ -43,7 +43,12 @@ internal sealed partial class MainWindow : Window
         var mark = new Image {Width=40,Height=40,Source=new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"Islet.png")))};
         var brand=Line(mark,Column(1,Label("Islet",19,true),Muted("屿境浏览器")));
         brand.Margin=new Thickness(16,5,0,18);
-        nav.PaneHeader=brand;
+        // 导航项由实际的分组和当前页生成。按钮持有目标分组，避免筛选重建时
+        // NavigationView 的选择索引仍指向已经删除的容器。
+        nav.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(220)});
+        nav.ColumnDefinitions.Add(new ColumnDefinition());
+        var sidebar = new ScrollViewer {Content=Column(0,brand,menu),Padding=new Thickness(0,20,0,0)};
+        nav.Children.Add(sidebar);
         var content = new Grid {Padding=new Thickness(24,20,24,20),RowSpacing=14};
         content.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
         content.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
@@ -51,19 +56,11 @@ internal sealed partial class MainWindow : Window
         content.Children.Add(heading);
         Grid.SetRow(info,1); content.Children.Add(info);
         Grid.SetRow(host,2); content.Children.Add(host);
-        nav.Content=content;
-        nav.ItemInvoked += (_,args) => {
-            if (rebuilding || args.InvokedItemContainer is not NavigationViewItem item) return;
-            current=(string)item.Tag;
-            group=item.DataContext as string;
-            search=""; filter=0; selected.Clear(); info.IsOpen=false;
-            Render();
-        };
+        Grid.SetColumn(content,1);
+        nav.Children.Add(content);
         Content=nav;
         Appearance();
-        // WinUI 在模板加载前还没有选中项索引，此时写 SelectedItem 会抛出
-        // ERROR_NOT_FOUND。等导航控件挂载后构造菜单，并在加入前设置选中态。
-        nav.Loaded += (_,_)=>Navigation();
+        Navigation();
         Render();
         AppWindow.Closing += async (_,args) => {
             if (closed) return;
@@ -107,21 +104,23 @@ internal sealed partial class MainWindow : Window
     private async Task TestAsync()
     {
         // 在真正的 WinUI 消息循环内逐页加载，再验证同一发行目录的 Swift 和 Mihomo。
-        var log=new List<string>();
-        await store.SelfTestAsync(); log.Add("PASS Swift bridge, persistence, templates, batch, extension versions");
-        await proxies.SelfTestAsync(); log.Add("PASS embedded Mihomo and protected storage");
-        await runtime.SelfTestAsync(); log.Add("PASS Windows processes, ports, profile preferences");
-        await extensions.SelfTestAsync(); log.Add("PASS extension inventory, assignments, history and store reminders");
-        await kernels.SelfTestAsync(); log.Add("PASS kernel validation");
+        App.Trace("START desktop self-test");
+        await store.SelfTestAsync(); App.Trace("PASS Swift bridge, persistence, templates, batch, extension versions");
+        await proxies.SelfTestAsync(); App.Trace("PASS embedded Mihomo and protected storage");
+        await runtime.SelfTestAsync(); App.Trace("PASS Windows processes, ports, profile preferences");
+        await extensions.SelfTestAsync(); App.Trace("PASS extension inventory, assignments, history and store reminders");
+        await kernels.SelfTestAsync(); App.Trace("PASS kernel validation");
         foreach(var page in names) {
+            App.Trace("Loading "+page);
             current=page;
+            Navigation();
             Render();
             await Task.Delay(350);
             if (host.Content is not FrameworkElement element || element.ActualWidth<=0) throw new Exception("Empty view: "+page);
-            log.Add("PASS WinUI "+page);
+            App.Trace("PASS WinUI "+page);
         }
         var installed=engines.Where(name=>kernels.Resolve(name)!=null).ToArray();
-        log.Add("Detected "+string.Join(", ",installed));
+        App.Trace("Detected "+string.Join(", ",installed));
         // 两种上游浏览器分别验证，不允许浏览器缺失时跳过整个启动测试。
         if (!installed.Contains("Firefox") || !installed.Any(b=>b is "Edge" or "Chrome"))
             throw new InvalidOperationException("验收机需要 Firefox 和 Edge 或 Chrome。");
@@ -132,10 +131,10 @@ internal sealed partial class MainWindow : Window
             if (!runtime.Running(profile.Id)) throw new Exception("Browser exited early");
             await runtime.StopAsync(profile.Id);
             if (runtime.Running(profile.Id)) throw new Exception("Browser did not stop");
-            log.Add("PASS isolated launch and stop "+profile.Browser);
+            App.Trace("PASS isolated launch and stop "+profile.Browser);
         }
         runtime.Dispose();
-        File.WriteAllLines(Path.Combine(AppContext.BaseDirectory,"self-test.log"),log);
+        App.Trace("PASS desktop self-test");
         closed=true; Close();
         try { Directory.Delete(Paths.Root,true); } catch(IOException) { }
         Environment.Exit(0);
@@ -143,21 +142,31 @@ internal sealed partial class MainWindow : Window
 
     private void Navigation()
     {
-        rebuilding=true;
-        nav.MenuItems.Clear();
-        for(int index=0;index<names.Length;index++) {
-            var item = new NavigationViewItem {Content=names[index],Tag=names[index], Icon=new FontIcon {Glyph=icons[index]}};
-            item.IsSelected=current==names[index] && group==null;
-            nav.MenuItems.Add(item);
+        menu.Children.Clear();
+        void Link(int index,string text,string icon,string? target=null)
+        {
+            bool active=current==names[index] && group==target;
+            var button=new Button {
+                Content=Line(new FontIcon {Glyph=icon,FontSize=16}, Label(text,14,active)),
+                HorizontalAlignment=HorizontalAlignment.Stretch, HorizontalContentAlignment=HorizontalAlignment.Left,
+                Padding=new Thickness(12,10,8,10), BorderThickness=new Thickness(0),
+                Background=active?Fill("#006D70"):new SolidColorBrush(Microsoft.UI.Colors.Transparent)
+            };
+            if(active) button.Foreground=Fill("#FFFFFF");
+            Automation(button,text);
+            button.Click+=(_,_)=>{
+                current=names[index]; group=target;
+                search="";filter=0;selected.Clear();info.IsOpen=false;
+                Navigation();Render();
+            };
+            menu.Children.Add(button);
         }
-        nav.MenuItems.Add(new NavigationViewItemHeader {Content="环境分组"});
-        foreach (var g in store.Profiles.GroupBy(p=>p.Group).OrderBy(g=>g.Key)) {
-            var item=new NavigationViewItem { Content=$"{(g.Key==""?"未分组":g.Key)}   {g.Count()}",Tag=names[0],
-                DataContext=g.Key, Icon=new FontIcon {Glyph="\uE8B7"} };
-            item.IsSelected=group==g.Key && current==names[0];
-            nav.MenuItems.Add(item);
-        }
-        rebuilding=false;
+        for(int index=0;index<names.Length;index++) Link(index,names[index],icons[index]);
+        var groups=Muted("环境分组");
+        groups.Margin=new Thickness(12,20,0,5);
+        menu.Children.Add(groups);
+        foreach(var g in store.Profiles.GroupBy(p=>p.Group).OrderBy(g=>g.Key))
+            Link(0,$"{(g.Key==""?"未分组":g.Key)}   {g.Count()}","\uE8B7",g.Key);
     }
     private void Render()
     {
