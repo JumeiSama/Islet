@@ -1,0 +1,9 @@
+.build/
+dist/
+.cache/
+.DS_Store
+*.xcuserstate
+# 发布包通过 Releases 分发，避免把构建产物放入源码和 Pages。
+Site/*.zip
+__pycache__/
+*.pyc

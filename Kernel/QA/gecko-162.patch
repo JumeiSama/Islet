@@ -1,0 +1,150 @@
+--- a/dom/webidl/Navigator.webidl
++++ b/dom/webidl/Navigator.webidl
+@@ -29,6 +29,9 @@
+ [HeaderFile="Navigator.h",
+  Exposed=Window]
+ interface Navigator {
++  // The native binding exists only in the dedicated local test fixture.
++  [Func="Navigator::IsIsletMemoryTest"]
++  readonly attribute float deviceMemory;
+   // objects implementing this interface also implement the interfaces given below
+ };
+ Navigator includes NavigatorID;
+--- a/dom/base/Navigator.h
++++ b/dom/base/Navigator.h
+@@ -178,6 +178,8 @@
+                   ErrorResult& aRv) const;
+   bool JavaEnabled() { return false; }
+   uint64_t HardwareConcurrency();
++  static bool IsIsletMemoryTest(JSContext*, JSObject* aGlobal);
++  float DeviceMemory() const;
+   bool TaintEnabled() { return false; }
+ 
+   already_AddRefed<LegacyMozTCPSocket> MozTCPSocket();
+--- a/dom/base/Navigator.cpp
++++ b/dom/base/Navigator.cpp
+@@ -4,6 +4,7 @@
+ 
+ // Needs to be first.
+ #include "Navigator.h"
++#include "IsletDeviceTest.h"
+ 
+ #include "Geolocation.h"
+ #include "base/basictypes.h"
+@@ -2049,6 +2050,16 @@
+   return win.forget();
+ }
+ 
++// 将可见性限制放在 WebIDL 绑定层。非测试页面连属性本身都不应出现。
++bool Navigator::IsIsletMemoryTest(JSContext*, JSObject* aGlobal) {
++  nsCOMPtr<nsPIDOMWindowInner> win = GetWindowFromGlobal(aGlobal);
++  return win && islet_qa::MemoryMiB(win->GetDoc()) != 0;
++}
++
++float Navigator::DeviceMemory() const {
++  return mWindow ? islet_qa::MemoryMiB(mWindow->GetDoc()) / 1024.0f : 0.0f;
++}
++
+ void Navigator::ClearPlatformCache() {
+   Navigator_Binding::ClearCachedPlatformValue(this);
+ }
+--- a/dom/canvas/ClientWebGLContext.cpp
++++ b/dom/canvas/ClientWebGLContext.cpp
+@@ -3,6 +3,7 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "ClientWebGLContext.h"
++#include "../base/IsletDeviceTest.h"
+ 
+ #include <fmt/format.h>
+ 
+@@ -2531,6 +2532,25 @@
+         break;
+ 
+       case LOCAL_GL_RENDERER: {
++        // 为 WebGL 1/2 提供带有明确 QA 标记的测试渲染器名称。
++        // 不查询真实驱动，不启用调试扩展，不改变 GPU 进程及实际设备。
++        if (mCanvasElement && dom::islet_qa::IsFixture(GetOwnerDoc())) {
++          nsAutoCString model;
++          if (NS_SUCCEEDED(Preferences::GetCString("islet.qa.gpu", model)) &&
++              !model.IsEmpty() && model.Length() <= 240) {
++            // 上游的字节串路径按 Latin-1 复制；QA 型号允许中文，
++            // 必须按 UTF-8 解码后再交给 JS 的 UTF-16 字符串接口。
++            nsAutoString label(u"Islet QA / "_ns);
++            AppendUTF8toUTF16(model, label);
++            JSString* result = JS_NewUCStringCopyN(cx, label.get(), label.Length());
++            if (!result) {
++              rv.Throw(NS_ERROR_OUT_OF_MEMORY);
++              return;
++            }
++            retval.setString(result);
++            return;
++          }
++        }
+         bool allowRenderer = StaticPrefs::webgl_enable_renderer_query();
+         if (ShouldResistFingerprinting(RFPTarget::WebGLRenderInfo) ||
+             ShouldResistFingerprinting(RFPTarget::WebGLRendererConstant)) {
+--- a/dom/media/webaudio/AudioDestinationNode.cpp
++++ b/dom/media/webaudio/AudioDestinationNode.cpp
+@@ -3,6 +3,8 @@
+  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+ 
+ #include "AudioDestinationNode.h"
++#include "../../base/IsletDeviceTest.h"
++#include <random>
+ 
+ #include "AlignmentUtils.h"
+ #include "AudibilityMonitor.h"
+@@ -151,6 +153,36 @@
+ 
+   already_AddRefed<AudioBuffer> CreateAudioBuffer(AudioContext* aContext) {
+     MOZ_ASSERT(NS_IsMainThread());
++    // 仅处理本机离线测试的短缓冲区。此时渲染线程已完成写入，所有权尚未
++    // 交给 AudioBuffer，Promise、完成事件及重复读取因此共享同一份结果。
++    // 限制总样本数，避免长音频在主线程上增加无界的额外工作。
++    auto* owner = aContext->GetOwnerWindow();
++    if (owner && uint64_t(mLength) * mNumberOfChannels <= 480000 &&
++        islet_qa::IsFixture(owner->GetDoc())) {
++      const int32_t db = Preferences::GetInt("islet.qa.noise_dbfs", 0);
++      if (db == -72 || db == -54 || db == -36) {
++        // 完全静音的图可能没有分配缓冲区。此时从零开始写入每一个样本，
++        // 不读取未初始化内存。正常的图则保留原信号并叠加测试噪声。
++        const bool silent = !mBuffer;
++        if (silent) {
++          mBuffer = ThreadSharedFloatArrayBufferList::Create(
++              mNumberOfChannels, mLength, fallible);
++        }
++        if (mBuffer) {
++          // 均匀白噪声的峰值为 RMS 的 sqrt(3) 倍。固定 QA 序列可复测，
++          // 与用户、设备和配置文件标识均无关。实时音频不使用这个引擎。
++          std::minstd_rand generator(42);
++          const float peak = std::sqrt(3.0f) * std::pow(10.0f, db / 20.0f);
++          std::uniform_real_distribution<float> noise(-peak, peak);
++          for (uint32_t ch = 0; ch < mNumberOfChannels; ++ch) {
++            float* data = mBuffer->GetDataForWrite(ch);
++            for (uint32_t i = 0; i < mLength; ++i) {
++              data[i] = (silent ? 0.0f : data[i]) + noise(generator);
++            }
++          }
++        }
++      }
++    }
+     // Create the input buffer
+     ErrorResult rv;
+     RefPtr<AudioBuffer> renderedBuffer =
+--- a/modules/libpref/init/all.js
++++ b/modules/libpref/init/all.js
+@@ -790,6 +790,13 @@
+ // or remove features from its effects
+ pref("privacy.fingerprintingProtection.overrides", "");
+ 
++// Islet QA: opt-in fixture only. Declare the defaults here because dynamically
++// created strings are intentionally not copied into Gecko content processes.
++pref("islet.qa.fixture", "");
++pref("islet.qa.gpu", "");
++pref("islet.qa.memory_mib", 0);
++pref("islet.qa.noise_dbfs", 0);
++
+ // If privacy.fingerprintingProtection is enabled, this pref can be used to add
+ // or remove features on a domain granular level.
+ pref("privacy.fingerprintingProtection.granularOverrides", "");

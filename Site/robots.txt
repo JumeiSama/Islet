@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://jumeisama.github.io/Islet/sitemap.xml

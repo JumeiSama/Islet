@@ -1,0 +1,153 @@
+import Foundation
+
+// 只把已知且可解释的浏览器设置映射到启动参数。界面、启动器和本地检查页共享这份清单，
+// 添加一个权限时无需让用户填写 Chromium 参数，也不会把订阅里的任意内容变成开关。
+enum Protection: String, CaseIterable, Codable {
+    case canvas, webgl, fonts, pressure, peripherals, xr, capture, notifications, prompts, rtc
+
+    // Blink 只解析一次同名参数，必须把所有运行时特性合并到同一项。
+    var blinkFeatures: [String] {
+        switch self {
+        case .fonts: return ["FontAccess"]
+        case .pressure: return ["ComputePressure"]
+        case .peripherals: return ["WebBluetooth","WebHID","WebUSB","Serial"]
+        case .xr: return ["WebXR"]
+        case .capture: return ["GetDisplayMedia"]
+        default: return []
+        }
+    }
+    var verifiable: Bool {
+        // 不发权限请求、不建立网络连接。仅看到 WebRTC 对象不能推断其网络策略。
+        self != .rtc && self != .prompts
+    }
+
+    // 默认不封锁任何新接口。常用组合保留地图、图像编辑、会议及屏幕共享功能。
+    static let basic: Set<Protection> = [.fonts, .peripherals, .xr, .pressure, .rtc]
+    static let strict = Set(Protection.allCases)
+}
+
+struct Fingerprint: Codable, Equatable {
+    enum Theme: String, Codable { case system, light, dark }
+    static let scales = ["1", "1.25", "1.5", "1.75", "2", "2.5", "3"]
+    var scale = ""
+    var theme = Theme.system
+    var userAgent = ""
+    var blocked = Set<Protection>()
+    var disableWebGL2: Bool?
+    // 三项均为独立的接口开关。只在自编译的 Chromium 上请求，其他 Chromium
+    // 不识别 Islet 的 Blink 特性，不能将它们标成受保护。
+    var blockDebugRenderer: Bool?
+    var blockDeviceMemory: Bool?
+    var blockOfflineAudio: Bool?
+
+    func validate() throws {
+        guard scale.isEmpty || Self.scales.contains(scale) else { throw Problem("请选择列表中的像素比。") }
+        // UA 同时是 HTTP 请求头。仅接受单行可打印 ASCII，禁止换行、NUL 与制表符。
+        guard userAgent.utf8.count <= 512, userAgent.utf8.allSatisfy({ (32...126).contains($0) }),
+              userAgent == userAgent.trimmed else {
+            throw Problem("User-Agent 仅支持单行可打印英文字符，最多 512 字节，首尾不能有空格。")
+        }
+    }
+
+    func arguments(proxied: Bool, custom:Bool = false) -> [String] {
+        var result = [String]()
+        if !scale.isEmpty { result.append("--force-device-scale-factor=\(scale)") }
+        if !userAgent.isEmpty { result.append("--user-agent=\(userAgent)") }
+        if theme != .system {
+            // Chromium 的网页颜色偏好是一个枚举，0 为深色、1 为浅色。
+            // 此处只设置网页媒体查询，浏览器工具栏仍由操作系统决定。
+            result.append("--blink-settings=preferredColorScheme=\(theme == .dark ? 0 : 1)")
+        }
+        if blocked.contains(.canvas) { result.append("--disable-reading-from-canvas") }
+        if blocked.contains(.webgl) { result.append("--disable-webgl") }
+        else if disableWebGL2 == true { result.append("--disable-webgl2") }
+        if blocked.contains(.notifications) { result.append("--disable-notifications") }
+        if blocked.contains(.prompts) { result.append("--deny-permission-prompts") }
+        if proxied || blocked.contains(.rtc) {
+            // 绑定代理时保留旧版的约束，用户关闭额外保护也不会削弱原有策略。
+            result.append("--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
+        }
+        var features = Protection.allCases.filter(blocked.contains).flatMap(\.blinkFeatures)
+        if custom {
+            if blockDebugRenderer == true { features.append("IsletRendererInfo") }
+            if blockDeviceMemory == true { features.append("IsletDeviceMemory") }
+            if blockOfflineAudio == true { features.append("IsletOfflineAudio") }
+        }
+        if !features.isEmpty { result.append("--disable-blink-features=" + features.joined(separator:",")) }
+        return result
+    }
+}
+
+extension Profile {
+    // 老资料库只保存了 disableWebGL。按需映射，无需首次启动就重写资料库。
+    // WebGL 单独写回原字段以避免出现同一选项两套互相矛盾的持久值。
+    var fingerprint: Fingerprint {
+        get {
+            var result = fingerprintOptions ?? Fingerprint()
+            if disableWebGL == true { result.blocked.insert(.webgl) }
+            return result
+        }
+        set {
+            var options = newValue
+            disableWebGL = options.blocked.remove(.webgl) != nil
+            fingerprintOptions = options == Fingerprint() ? nil : options
+        }
+    }
+
+    func inspectionURL(_ file:URL) throws -> URL {
+        guard file.isFileURL, var url = URLComponents(url:file,resolvingAgainstBaseURL:false) else {
+            throw Problem("环境检测页必须来自本地文件。")
+        }
+        let fp = fingerprint
+        var expected = [("lang", language), ("tz", timezone), ("size", size), ("dpr", fp.scale)]
+        if fp.theme != .system { expected.append(("theme",fp.theme.rawValue)) }
+        if browser.isGecko {
+            let privacy = firefoxPrivacy
+            // Firefox 不公开 navigator.deviceMemory。不把“未提供”伪装成用户指定的容量。
+            expected += [("memory","off"), ("cpu",String(privacy.cpu.rawValue))]
+            if privacy.blockAudio { expected.append(("audio","off")) }
+            else {
+                expected.append(("audioRate",String(privacy.effectiveRate.rawValue)))
+                if browser == .isletGecko && privacy.blockOffline == true { expected.append(("offline","off")) }
+            }
+            // 基础模式也启用了原生画布保护。这里只验证可观察到的拒绝或读回变化。
+            expected.append(("canvas","guarded"))
+            expected.append(privacy.graphics == .disabled ? ("webgl","off") : ("debug","off"))
+            if privacy.blockGPU == true { expected.append(("gpu","off")) }
+            if privacy.blockLocation == true { expected.append(("geo","off")) }
+            if privacy.mediaDisabled { expected += [("media","off"),("capture","off")] }
+            if privacy.rtcDisabled(proxied:proxy != nil) { expected.append(("rtc","off")) }
+            if privacy.blockNotifications { expected.append(("notifications","off")) }
+        } else {
+            expected.append(("ua",fp.userAgent))
+            if browser == .isletChromium {
+                if fp.blockDebugRenderer == true && !fp.blocked.contains(.webgl) { expected.append(("debug","off")) }
+                if fp.blockDeviceMemory == true { expected.append(("memory","off")) }
+                if fp.blockOfflineAudio == true { expected.append(("offline","off")) }
+            }
+            if fp.disableWebGL2 == true && !fp.blocked.contains(.webgl) { expected.append(("gl2","off")) }
+            for option in Protection.allCases where fp.blocked.contains(option) && option.verifiable {
+                expected.append((option.rawValue, "off"))
+            }
+        }
+        // 仅将实验输入带给随包的离线页面。lab 前缀与原有实测对照字段分离，
+        // 同时不计入对照总数。实际禁用 Web Audio 时由检测页报告无法渲染。
+        if let lab = experiment {
+            try lab.validate()
+            expected += [("labGPU",lab.gpu.trimmed), ("labGiB",lab.memory)]
+            if lab.noise != .off { expected.append(("labNoise",String(lab.noise.rawValue))) }
+        }
+        // 只在本地文件的 fragment 附加用户指定的预期值。逐字段转义，尤其不能让
+        // UA 中的 +、&、# 在 URLSearchParams 里变为空格、多个字段或新的片段。
+        let safe = CharacterSet(charactersIn:"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let parts = try expected.filter { !$0.1.isEmpty }.map { key, value -> String in
+            guard let escaped = value.addingPercentEncoding(withAllowedCharacters:safe) else {
+                throw Problem("无法编码检测参数。")
+            }
+            return key + "=" + escaped
+        }
+        url.percentEncodedFragment = parts.isEmpty ? nil : parts.joined(separator:"&")
+        guard let result = url.url else { throw Problem("无法打开环境检测页。") }
+        return result
+    }
+}

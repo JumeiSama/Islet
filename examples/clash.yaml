@@ -1,0 +1,14 @@
+# 示例仅用于预览格式，不是真实代理。请替换成自己的服务地址和凭据。
+proxies:
+  - name: 本地 HTTP 示例
+    type: http
+    server: 127.0.0.1
+    port: 18080
+  - {name: 测试 SOCKS, type: socks5, server: 127.0.0.1, port: 1080}
+  - name: 测试 SS
+    type: ss
+    server: demo.invalid
+    port: 8388
+    cipher: aes-128-gcm
+    password: "replace-this-password"
+    udp: true

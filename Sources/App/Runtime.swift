@@ -1,0 +1,418 @@
+import AppKit
+import CryptoKit
+
+struct LaunchPlan {
+    let arguments: [String]
+    let environment: [String:String]
+
+    init(profile: Profile, directory: URL, landing: URL, localPort: Int32?, inspect: Bool = false, addon:AddonPage? = nil) throws {
+        try profile.validate()
+        // 缺少映射时不能回落到系统网络，也不能把另一个环境的端口传给本环境。
+        guard (profile.proxy == nil) == (localPort == nil) else { throw Problem("缺少所绑定的代理。") }
+        guard !profile.needsRegion else { throw Problem("自动匹配尚未完成，已取消启动。") }
+        if let port = localPort, !(1...65535).contains(port) { throw Problem("无效的代理端口。") }
+        var env = ProcessInfo.processInfo.environment
+        if !profile.timezone.isEmpty { env["TZ"] = profile.timezone }
+        var args: [String]
+        if profile.browser.isGecko {
+            // 只在通过校验且即将启动时写入独立 Firefox 配置，不复用日常浏览器的资料。
+            args = ["-no-remote","-profile",directory.path]
+            if !profile.size.isEmpty {
+                let dimensions = profile.size.components(separatedBy:"x")
+                args += ["-width",dimensions[0],"-height",dimensions[1]]
+            }
+        } else {
+            args = ["--user-data-dir=\(directory.path)", "--no-first-run",
+                    "--no-default-browser-check", "--disable-background-networking",
+                    "--disable-sync", "--disable-default-apps"]
+            if !profile.language.isEmpty {
+                let base = profile.language.split(separator:"-").first!
+                args += ["--lang=\(profile.language)", "--accept-lang=\(profile.language),\(base)"]
+            }
+            args += profile.fingerprint.arguments(proxied:localPort != nil,custom:profile.browser == .isletChromium)
+            if !profile.size.isEmpty { args.append("--window-size=" + profile.size.replacingOccurrences(of:"x",with:",")) }
+            if let port = localPort {
+                args += ["--proxy-server=http://127.0.0.1:\(port)", "--disable-quic"]
+            }
+        }
+        // 单次检测不修改已保存的首页。自定义网站永远收不到检测页参数。
+        if let addon {
+            args.append(try addon.destination(profile.browser))
+        } else if inspect || profile.homepage.isEmpty {
+            args.append(try profile.inspectionURL(landing).absoluteString)
+        } else {
+            args.append(profile.homepage)
+        }
+        arguments = args
+        environment = env
+    }
+}
+
+@MainActor
+final class CoreProcess {
+    let process: Process
+    let port: Int32
+    let directory: URL
+    var active: Bool { process.isRunning && ISOwnsListener(process.processIdentifier,port) }
+
+    private init(_ process: Process, port: Int32, directory: URL) {
+        self.process = process; self.port = port; self.directory = directory
+    }
+
+    static func start(binary: URL, root: Storage, node: Data) async throws -> CoreProcess {
+        let port = ISFreePort()
+        guard port > 0 else { throw Problem("未找到空闲端口。") }
+        let config = try IsletCore.configuration(for:node,port:port)
+        let dir = root.root.appendingPathComponent("Runtime/\(UUID().uuidString)",isDirectory:true)
+        try root.prepare(dir)
+        let p = Process()
+        let core = CoreProcess(p,port:port,directory:dir)
+        do {
+            p.executableURL = binary
+            // Mihomo 只通过一次性标准输入取得配置，密码不出现在 ps、磁盘配置和日志中。
+            // 运行目录在受限根目录下，每个实例独享 cache.db，退出后清理。
+            let pipe = Pipe()
+            p.arguments = ["-d",dir.path,"-f","/dev/stdin"]
+            p.environment = ["HOME":dir.path, "PATH":"/usr/bin:/bin"]
+            p.currentDirectoryURL = dir
+            p.standardInput = pipe
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try p.run()
+            let writer = pipe.fileHandleForWriting
+            try await Task.detached {
+                defer { try? writer.close() }
+                try writer.write(contentsOf:config)
+            }.value
+            // Process.run() 成功不表示已经监听，不能在此之前启动浏览器。
+            for _ in 0..<120 {
+                try Task.checkCancellation()
+                if core.active { return core }
+                if !p.isRunning { break }
+                try await Task.sleep(nanoseconds:25_000_000)
+            }
+            throw Problem("Mihomo 未成功监听，请检查节点参数或重新启动。未切换到直连。")
+        } catch {
+            await core.stop()
+            throw error
+        }
+    }
+
+    func stop() async {
+        await stopOwned(process)
+        if !process.isRunning { try? FileManager.default.removeItem(at:directory) }
+    }
+}
+
+@MainActor
+func stopOwned(_ process: Process) async {
+    guard process.isRunning else { return }
+    process.terminate()
+    // 跟踪 Process 而不是按名称 killall，避免伤及用户的正常 Chrome、Clash Verge。
+    // 先给 Chrome 留出写回数据的时间，仅超时才终止本应用持有的子进程。
+    for _ in 0..<100 {
+        if !process.isRunning { return }
+        try? await Task.sleep(nanoseconds:40_000_000)
+    }
+    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+    for _ in 0..<40 {
+        if !process.isRunning { return }
+        try? await Task.sleep(nanoseconds:25_000_000)
+    }
+}
+
+@MainActor
+final class Session {
+    let browser = Process()
+    var core: CoreProcess?
+    var stopping = false
+    var launching = true
+}
+
+@MainActor
+final class Store: ObservableObject {
+    @Published private(set) var library: Library
+    @Published private(set) var states: [UUID:String] = [:]
+    @Published var error: String?
+    @Published var notice: String?
+    @Published private(set) var checking: UUID?
+    @Published private(set) var latency: [UUID:Int] = [:]
+    @Published private(set) var regions: [UUID:ProxyRegion] = [:]
+    // 管理器退出时必须等内核验收清理自己的临时目录。测试不占用常规环境会话。
+    @Published private(set) var testing: UUID?
+    private var testJob: Task<KernelReadings,Error>?
+
+    func runKernelTest(_ profile:Profile) async throws -> KernelReadings {
+        guard testing == nil, !closing else { throw Problem("请等待当前内核测试结束。") }
+        testing = profile.id
+        let input = profile.kernelSettings
+        let job = Task { try await KernelQA.measure(input) }
+        testJob = job
+        defer { testing = nil; testJob = nil }
+        return try await withTaskCancellationHandler(operation:{ try await job.value },
+                                                     onCancel:{ job.cancel() })
+    }
+    func cancelKernelTest() { testJob?.cancel() }
+
+    private var sessions: [UUID:Session] = [:]
+    private var keyCache: SymmetricKey?
+    let storage: Storage
+    let binary: URL
+    let landing: URL
+    var ready: Bool { FileManager.default.isExecutableFile(atPath:binary.path) }
+    var closing = false
+
+    init(storage: Storage = .standard, binary: URL? = nil, landing: URL? = nil) throws {
+        self.storage = storage
+        self.binary = binary ?? Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/mihomo")
+        self.landing = landing ?? Bundle.main.resourceURL!.appendingPathComponent("inspect.html")
+        library = try storage.load()
+    }
+    #if ISLET_RENDER
+    // 截图时只提供演示状态。发布版和运行时测试不编译这个方法。
+    func previewRunning(_ ids:[UUID]) {
+        states = Dictionary(uniqueKeysWithValues:ids.map { ($0,"运行中") })
+    }
+    #endif
+    #if ISLET_TESTS
+    // 编译发布版时不会包含此入口。集成测试无需操作用户的真实钥匙串。
+    func useTestKey(_ key: SymmetricKey) { keyCache = key }
+    func simulateCoreExit(_ id: UUID) { sessions[id]?.core?.process.terminate() }
+    #endif
+    private func key() throws -> SymmetricKey {
+        if let keyCache { return keyCache }
+        let value = try Vault.key(create:library.nodes.isEmpty)
+        keyCache = value
+        return value
+    }
+    func update(_ edit: (inout Library) throws -> Void) throws {
+        var copy = library
+        try edit(&copy)
+        try storage.save(copy)
+        library = copy
+    }
+    func save(_ profile: Profile) throws {
+        guard states[profile.id] == nil else { throw Problem("请先停止环境。") }
+        try profile.validate()
+        if profile.proxy != nil && library.node(profile.proxy) == nil { throw Problem("节点已不存在，请重新选择。") }
+        try update { lib in
+            if let i = lib.profiles.firstIndex(where: { $0.id == profile.id }) {
+                // 在模型层也拒绝把 Chromium 和 Gecko 写入同一用户目录。
+                guard lib.profiles[i].browser == profile.browser ||
+                        !FileManager.default.fileExists(atPath:storage.browserData(profile.id).path) else {
+                    throw Problem("此目录已初始化，请复制环境配置后再更换浏览器。")
+                }
+                lib.profiles[i] = profile
+            } else { lib.profiles.insert(profile,at:0) }
+        }
+    }
+    func remove(_ profile: Profile) throws {
+        guard states[profile.id] == nil else { throw Problem("请先停止环境。") }
+        let dir = storage.browserData(profile.id)
+        try ensureUnused(dir)
+        if profile.browser.isGecko { try FirefoxPrivacy.ensureUnlocked(dir) }
+        // 用户确认后移入系统废纸篓，不递归永久擦除浏览器资料。
+        var trashed: NSURL?
+        if FileManager.default.fileExists(atPath:dir.path) {
+            try FileManager.default.trashItem(at:dir,resultingItemURL:&trashed)
+        }
+        do { try update { $0.profiles.removeAll { $0.id == profile.id } } }
+        catch {
+            if let trashed { try? FileManager.default.moveItem(at:trashed as URL,to:dir) }
+            throw error
+        }
+    }
+    func removeNode(_ id: UUID) throws {
+        guard checking != id else { throw Problem("请等待节点检测结束。") }
+        try update { try $0.removeNode(id) }
+        latency[id] = nil
+    }
+
+    func checkProxy(_ id:UUID) async {
+        guard !closing, checking == nil, let node = library.node(id) else { return }
+        checking = id
+        latency[id] = nil
+        notice = nil
+        defer { checking = nil }
+        do {
+            guard ready else { throw Problem("找不到内置 Mihomo。") }
+            let core = try await CoreProcess.start(binary:binary,root:storage,node:node.plaintext(key()))
+            // 将清理置于异步调用之后的两条路径上，确保失败和退出都能回收监听端口。
+            do {
+                guard !closing, core.active else { throw Problem("代理检测已停止。") }
+                let time = try await ProxyCheck.request(port:core.port)
+                guard core.active else { throw Problem("检测时内核意外退出。") }
+                latency[id] = time
+                notice = "「\(node.name)」连接成功，HTTP 204 请求耗时 \(time) ms。"
+                await core.stop()
+            } catch {
+                await core.stop()
+                throw error
+            }
+        } catch { if !closing { self.error = error.localizedDescription } }
+    }
+    func add(_ nodes: [Candidate]) throws {
+        let secret = try key()
+        var count = 0
+        try update { count = try $0.add(nodes,key:secret) }
+        notice = "已添加 \(count) 个节点，跳过 \(nodes.count-count) 个重复项。"
+    }
+    private func ensureUnused(_ dir: URL) throws {
+        let lock = dir.appendingPathComponent("SingletonLock")
+        // 管理器意外退出后，Chrome 可能仍运行。不要把新的 URL 发送给旧进程或删除其目录。
+        if let target = try? FileManager.default.destinationOfSymbolicLink(atPath:lock.path),
+           let last = target.split(separator:"-").last, let pid = Int32(last), pid > 0,
+           kill(pid,0) == 0 || errno == EPERM {
+            throw Problem("数据目录已被占用，请先关闭上次启动的浏览器。")
+        }
+    }
+    func synchronizeSize(_ source:UUID, to targets:Set<UUID>) throws -> Int {
+        func pid(_ id:UUID) throws -> pid_t {
+            guard states[id] == "运行中", let process = sessions[id]?.browser, process.isRunning else {
+                throw Problem("窗口已关闭，请重新选择。")
+            }
+            return process.processIdentifier
+        }
+        guard !targets.isEmpty, !targets.contains(source) else { throw Problem("请选择不同的源窗口与目标窗口。") }
+        return try WindowSizing.copy(source:pid(source),targets:targets.map(pid))
+    }
+    func start(_ selection: Profile, inspect: Bool = false, addon:AddonPage? = nil) async {
+        let id = selection.id
+        // 任务创建与执行之间数据可能刚更新过；始终以库中最新的绑定启动，不复用旧快照。
+        guard !closing, sessions[id] == nil, let profile = library.profiles.first(where:{ $0.id == id }) else { return }
+        let s = Session()
+        sessions[id] = s
+        states[id] = "启动中"
+        do {
+            try profile.validate()
+            guard let chrome = profile.browser.binary else { throw Problem("未找到 \(profile.browser.rawValue)，请先安装或更换浏览器。") }
+            let dir = storage.browserData(id)
+            try storage.prepare(dir)
+            try ensureUnused(dir)
+            if let bound = profile.proxy {
+                guard let node = library.node(bound), ready else { throw Problem("代理或内核缺失，已取消启动。") }
+                let raw = try node.plaintext(key())
+                s.core = try await CoreProcess.start(binary:binary,root:storage,node:raw)
+            }
+            guard !closing, !s.stopping, s.core?.active != false else { throw Problem("启动已取消。") }
+            var effective = profile
+            if profile.needsRegion {
+                guard let core = s.core, core.active else { throw Problem("无法通过所选代理匹配地区。") }
+                states[id] = "匹配地区"
+                let region = try await ProxyRegion.fetch(port:core.port,coordinates:profile.showCoordinates == true)
+                guard !closing, !s.stopping, core.active else { throw Problem("地区匹配中断，已取消启动。") }
+                effective = profile.resolved(using:region)
+                regions[id] = region
+                states[id] = "启动中"
+                // 等待服务响应期间外部程序可能已占用目录，再次检查。
+                try ensureUnused(dir)
+            }
+            let plan = try LaunchPlan(profile:effective,directory:dir,landing:landing,localPort:s.core?.port,inspect:inspect,addon:addon)
+            if profile.browser.isGecko {
+                let prefs = effective.firefoxPrivacy.preferences(profile:effective,port:s.core?.port)
+                try FirefoxPrivacy.prepare(dir,values:prefs)
+            }
+            s.browser.executableURL = chrome
+            #if ISLET_TESTS
+            s.browser.arguments = (profile.browser.isGecko ? ["-headless"] : ["--headless", "--disable-component-update"]) + plan.arguments
+            #else
+            s.browser.arguments = plan.arguments
+            #endif
+            s.browser.environment = plan.environment
+            s.browser.standardOutput = FileHandle.nullDevice
+            s.browser.standardError = FileHandle.nullDevice
+            s.browser.standardInput = FileHandle.nullDevice
+            // 所有状态只由主 actor 修改。回调要核对对象身份，防止旧回调关掉同一 UUID 的新会话。
+            s.browser.terminationHandler = { [weak self, weak s] _ in
+                Task { @MainActor in
+                    guard let self, let s, self.sessions[id] === s, !s.stopping else { return }
+                    if s.browser.terminationStatus != 0 { self.error = "浏览器异常退出，请检查环境设置。" }
+                    await self.stop(id)
+                }
+            }
+            s.core?.process.terminationHandler = { [weak self, weak s] _ in
+                Task { @MainActor in
+                    guard let self, let s, self.sessions[id] === s, !s.stopping else { return }
+                    self.error = "代理内核意外退出，正在停止对应环境。"
+                    await self.stop(id)
+                }
+            }
+            guard s.core?.active != false else { throw Problem("代理在启动前退出，已取消。") }
+            try s.browser.run()
+            s.launching = false
+            states[id] = "运行中"
+            if let region = regions[id] {
+                // 只显示本次应用的字段，单独开启时区时不把推断的语言说成已生效。
+                var matches = [region.country]
+                if profile.autoTimezone == true { matches.append(effective.timezone) }
+                if profile.autoLanguage == true { matches.append(effective.language) }
+                notice = "「\(profile.name)」已按代理地区启动 · " + matches.joined(separator:" · ")
+            }
+            try update { lib in
+                if let i = lib.profiles.firstIndex(where: { $0.id == id }) { lib.profiles[i].updated = Date() }
+            }
+        } catch {
+            if !s.stopping && !closing { self.error = error.localizedDescription }
+            s.launching = false
+            await stop(id)
+        }
+    }
+    func stop(_ id: UUID) async {
+        guard let s = sessions[id] else { return }
+        if s.launching { s.stopping = true; return }
+        if states[id] == "停止中" { return }
+        states[id] = "停止中"
+        s.stopping = true
+        await stopOwned(s.browser)
+        await s.core?.stop()
+        regions.removeValue(forKey:id)
+        sessions.removeValue(forKey:id)
+        states.removeValue(forKey:id)
+    }
+    func shutdown() async {
+        closing = true
+        cancelKernelTest()
+        for id in Array(sessions.keys) { Task { await self.stop(id) } }
+        while !sessions.isEmpty || checking != nil || testing != nil { try? await Task.sleep(nanoseconds:50_000_000) }
+    }
+    func focus(_ id: UUID) {
+        guard let session = sessions[id], session.browser.isRunning else { return }
+        NSRunningApplication(processIdentifier:session.browser.processIdentifier)?.activate()
+    }
+    func port(_ id: UUID) -> Int32? { sessions[id]?.core?.port }
+}
+
+// 检测只在用户主动点击时运行。独立实例无需占用浏览器会话，也不影响已打开的环境。
+// 只允许内置固定目标，主机名和路径都不能由订阅指定。测试版只访问回环模拟服务。
+enum ProxyCheck {
+    #if ISLET_TESTS
+    static let target = "http://islet.invalid/generate_204"
+    #else
+    static let target = "https://www.gstatic.com/generate_204"
+    #endif
+
+    static func request(port:Int32) async throws -> Int {
+        try await Task.detached {
+            let client = Process(), pipe = Pipe()
+            client.executableURL = URL(fileURLWithPath:"/usr/bin/curl")
+            // 首参数 -q 禁用用户 curlrc，清空环境和绕过列表，避免读入其他代理或认证配置。
+            // 不跟随重定向，标准输出仅包含状态码与耗时，不展示服务器响应正文。
+            client.environment = [:]
+            client.arguments = ["-q","--silent","--max-time","10","--connect-timeout","6",
+                                "--noproxy","","--proxy","http://127.0.0.1:\(port)",
+                                "--output","/dev/null","--write-out","%{http_code} %{time_total}",target]
+            client.standardInput = FileHandle.nullDevice
+            client.standardOutput = pipe
+            client.standardError = FileHandle.nullDevice
+            try client.run()
+            client.waitUntilExit()
+            let response = pipe.fileHandleForReading.readDataToEndOfFile()
+            let parts = String(decoding:response,as:UTF8.self).split(separator:" ")
+            guard client.terminationStatus == 0, parts.count == 2, parts[0] == "204",
+                  let seconds = Double(parts[1]) else {
+                throw Problem("未收到预期的 HTTP 204 响应。请检查节点设置或检测站点的可达性。")
+            }
+            return Int((seconds * 1000).rounded())
+        }.value
+    }
+}

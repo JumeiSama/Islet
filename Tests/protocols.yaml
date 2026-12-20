@@ -1,0 +1,12 @@
+# 仅用于 Mihomo 配置检查，不建立外部连接。UUID 和凭据为虚构示例。
+proxies:
+  - {name: HTTP, type: http, server: 127.0.0.1, port: 1080}
+  - {name: SOCKS, type: socks5, server: 127.0.0.1, port: 1080}
+  - {name: SS, type: ss, server: 127.0.0.1, port: 1080, cipher: aes-128-gcm, password: fake, plugin: obfs, plugin-opts: {mode: tls, host: demo.invalid}}
+  - {name: SSR, type: ssr, server: 127.0.0.1, port: 1080, cipher: aes-128-cfb, password: fake, obfs: plain, protocol: origin}
+  - {name: Trojan, type: trojan, server: 127.0.0.1, port: 1080, password: fake}
+  - {name: AnyTLS, type: anytls, server: 127.0.0.1, port: 1080, password: fake}
+  - {name: VLESS, type: vless, server: 127.0.0.1, port: 1080, uuid: 0e92ce78-e526-4bd9-b593-1911082e76dc, network: ws, ws-opts: {path: /hello, headers: {Host: demo.invalid}}}
+  - {name: VMess, type: vmess, server: 127.0.0.1, port: 1080, uuid: 0e92ce78-e526-4bd9-b593-1911082e76dc, alterId: 0, cipher: auto}
+  - {name: TUIC, type: tuic, server: 127.0.0.1, port: 1080, uuid: 0e92ce78-e526-4bd9-b593-1911082e76dc, password: fake}
+  - {name: Hy2, type: hysteria2, server: 127.0.0.1, port: 1080, password: fake}

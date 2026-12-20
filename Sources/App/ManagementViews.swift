@@ -1,0 +1,264 @@
+import SwiftUI
+
+struct BatchEditor: View {
+    @ObservedObject var store:Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var create = true
+    @State private var prefix = "工作区"
+    @State private var count = 3
+    @State private var first = 1
+    @State private var browser:Browser = .isletGecko
+    @State private var group = ""
+    @State private var homepage = ""
+    @State private var size = ""
+    @State private var changeGroup = false
+    @State private var changeHome = false
+    @State private var changeSize = false
+    @State private var selection = Set<UUID>()
+    @State private var search = ""
+    @State private var error = ""
+    // 从环境表带入选择时直接进入修改页，使用副本使取消操作不影响原选择。
+    init(store:Store,selected:Set<UUID> = []) {
+        self.store = store
+        _selection = State(initialValue:selected)
+        _create = State(initialValue:selected.isEmpty)
+    }
+    private var names:[String] {
+        (first..<(first+count)).map { prefix.trimmed + String(format:" %03d",$0) }
+    }
+    private var choices:[Profile] {
+        store.library.profiles.filter {
+            store.states[$0.id] == nil && store.testing != $0.id &&
+            (search.isEmpty || $0.group.localizedCaseInsensitiveContains(search) || $0.name.localizedCaseInsensitiveContains(search))
+        }
+    }
+    private func save() {
+        do {
+            let fields = BatchFields(group:create || changeGroup ? group : nil,
+                                     homepage:create || changeHome ? homepage : nil,
+                                     size:create || changeSize ? size : nil)
+            if create { try store.createProfiles(names,browser:browser,fields:fields) }
+            else { try store.editProfiles(selection,fields:fields) }
+            dismiss()
+        } catch { self.error = error.localizedDescription }
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("批量管理").font(.title2.bold())
+            Picker("操作",selection:$create) {
+                Text("新建环境").tag(true)
+                Text("修改环境").tag(false)
+            }.pickerStyle(.segmented).labelsHidden().onChange(of:create) { _,_ in error = "" }
+            if create {
+                Grid(alignment:.leading,horizontalSpacing:16,verticalSpacing:12) {
+                    GridRow { Text("名称前缀"); TextField("工作区",text:$prefix) }
+                    GridRow {
+                        Text("连续编号")
+                        HStack {
+                            Stepper("起始 \(first)",value:$first,in:1...9999)
+                            Stepper("数量 \(count)",value:$count,in:1...100)
+                        }
+                    }
+                    GridRow {
+                        Text("浏览器")
+                        Picker("浏览器",selection:$browser) {
+                            ForEach(Browser.allCases,id:\.self) { b in
+                                Text(b.rawValue + (b.binary == nil ? " · 未安装" : "")).tag(b)
+                            }
+                        }.labelsHidden()
+                    }
+                }
+                Text("\(names.first ?? "")  →  \(names.last ?? "")").foregroundStyle(Color.sea).lineLimit(1)
+                Text("使用独立空目录和系统网络，不复制现有环境数据。").foregroundStyle(.secondary)
+            } else {
+                HStack {
+                    TextField("筛选已停止的环境或分组",text:$search)
+                    Button("全选结果") { selection.formUnion(choices.map(\.id)) }
+                    Button("清空") { selection.removeAll() }
+                }
+                List(choices,selection:$selection) { p in
+                    HStack { Text(p.name); Spacer(); Text(p.group).foregroundStyle(.secondary) }.tag(p.id)
+                }.frame(height:150)
+                Text("已选 \(selection.count) 个环境，含隐藏的选择。只改勾选项，留空会清除该项。").foregroundStyle(.secondary)
+            }
+            Divider()
+            HStack {
+                if !create { Toggle("修改分组",isOn:$changeGroup) }
+                TextField("分组",text:$group).disabled(!create && !changeGroup)
+            }
+            HStack {
+                if !create { Toggle("修改首页",isOn:$changeHome) }
+                TextField("启动首页（http 或 https）",text:$homepage).disabled(!create && !changeHome)
+            }
+            HStack {
+                if !create { Toggle("修改尺寸",isOn:$changeSize) }
+                Picker("窗口大小",selection:$size) {
+                    Text("浏览器默认").tag("")
+                    ForEach(Profile.sizes,id:\.self) { Text($0).tag($0) }
+                }.disabled(!create && !changeSize)
+            }
+            Text(error).foregroundStyle(.red).lineLimit(2)
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(create ? "创建 \(count) 个环境" : "修改 \(selection.count) 个环境") { save() }
+                    .buttonStyle(ActionStyle())
+                    .disabled(create ? prefix.trimmed.isEmpty : selection.isEmpty || !(changeGroup || changeHome || changeSize))
+            }
+        }.textFieldStyle(.roundedBorder).padding(24).frame(width:560).tint(Color.sea)
+    }
+}
+
+struct ExtensionCenter: View {
+    @ObservedObject var store:Store
+    @State private var search = ""
+    @State private var rows:[UUID:[LocalAddon]] = [:]
+    @State private var failed = Set<UUID>()
+    @State private var chosen:Profile?
+    @State private var code = ""
+    @State private var alias = ""
+    @State private var feedback = ""
+    @State private var refreshing = false
+    // 只在打开面板、停止环境或手动刷新时读取。不要在滚动中重复解码磁盘文件。
+    private func refresh() async {
+        refreshing = true
+        let profiles = store.library.profiles, storage = store.storage
+        let data = await Task.detached(priority:.utility) {
+            var rows:[UUID:[LocalAddon]] = [:], failed = Set<UUID>()
+            for p in profiles {
+                do { rows[p.id] = try LocalAddon.inventory(profile:p,storage:storage) }
+                catch { failed.insert(p.id) }
+            }
+            return (rows,failed)
+        }.value
+        guard !Task.isCancelled else { return }
+        rows = data.0; failed = data.1; refreshing = false
+    }
+    private var matches:[Profile] {
+        store.library.profiles.filter { p in
+            search.isEmpty || [p.name,p.group,p.browser.rawValue].contains { $0.localizedCaseInsensitiveContains(search) } ||
+                rows[p.id]?.contains { $0.name.localizedCaseInsensitiveContains(search) } == true
+        }
+    }
+    private func detail(_ p:Profile) -> String {
+        if failed.contains(p.id) { return "清单无法读取，请在浏览器中查看" }
+        let items = rows[p.id] ?? []
+        return items.isEmpty ? "未发现本地扩展" : items.map { "\($0.name)  \($0.version) · \($0.state)" }.joined(separator:"\n")
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack {
+                TextField("搜索环境、分组、浏览器或扩展",text:$search).textFieldStyle(.roundedBorder)
+                Button(refreshing ? "正在读取…" : "刷新清单") { Task { await refresh() } }.disabled(refreshing)
+            }
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:0) {
+                    if matches.isEmpty { Text("没有匹配的环境").padding() }
+                    ForEach(matches) { p in
+                        HStack(alignment:.center,spacing:14) {
+                            VStack(alignment:.leading,spacing:5) {
+                                Text(p.name).bold()
+                                Text(p.browser.rawValue).foregroundStyle(.secondary)
+                            }.frame(width:146,alignment:.leading)
+                            Text(detail(p)).font(.callout).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
+                            if store.states[p.id] == nil {
+                                Button("商店安装") { code = ""; alias = ""; feedback = ""; chosen = p }
+                                Button("打开管理页") { Task { await store.start(p,addon:.manage) } }.buttonStyle(ActionStyle(primary:false))
+                            } else {
+                                Button("显示窗口") { store.focus(p.id) }
+                            }
+                        }.padding(16)
+                        Divider()
+                    }
+                }
+            }.background(Color.surface,in:RoundedRectangle(cornerRadius:12))
+            Text("仅统计本地用户扩展。Chromium 显示 Default 目录的文件版本。请在已停止的环境打开管理页，确认权限、启停或移除扩展。")
+                .font(.callout).foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
+        }
+        .task(id:store.states) { await refresh() }
+        .sheet(item:$chosen) { p in
+            VStack(alignment:.leading,spacing:14) {
+                Text("为「\(p.name)」打开官方商店").font(.headline)
+                let items = (store.library.addonBookmarks ?? []).filter { $0.gecko == p.browser.isGecko }
+                if !items.isEmpty {
+                    Picker("同内核收藏",selection:$code) {
+                        Text("输入其他扩展").tag("")
+                        ForEach(items) { item in Text(item.label).tag(item.code) }
+                        if !code.isEmpty && !items.contains(where:{ $0.code == code }) {
+                            Text("未收藏").tag(code)
+                        }
+                    }
+                }
+                TextField(p.browser.isGecko ? "Firefox 扩展短名（例如 ublock-origin）" : "Chrome 商店的 32 位扩展 ID",text:$code)
+                let page = AddonPage.listing(code.trimmed)
+                let link = try? page.destination(p.browser)
+                Text(link ?? "从商店详情页地址复制扩展标识。安装需要在浏览器中确认。").foregroundStyle(.secondary)
+                if let saved = items.first(where:{ $0.code == code.trimmed }) {
+                    Button("移除收藏（保留已安装的扩展）") {
+                        do { try store.forgetAddon(saved.id); feedback = "" }
+                        catch { feedback = error.localizedDescription }
+                    }
+                } else {
+                    HStack {
+                        TextField("收藏名称",text:$alias)
+                        Button("收藏到扩展中心") {
+                            do { try store.bookmarkAddon(alias,code:code,browser:p.browser); feedback = ""; alias = "" }
+                            catch { feedback = error.localizedDescription }
+                        }.disabled(link == nil || alias.trimmed.isEmpty)
+                    }
+                }
+                if !feedback.isEmpty { Text(feedback).foregroundStyle(.red) }
+                HStack {
+                    Spacer()
+                    Button("取消") { chosen = nil }
+                    Button("启动并查看") { chosen = nil; Task { await store.start(p,addon:page) } }.disabled(link == nil)
+                }
+            }.padding(24).frame(width:480)
+        }
+    }
+}
+
+struct WindowPanel: View {
+    @ObservedObject var store:Store
+    @State private var source:UUID?
+    @State private var targets = Set<UUID>()
+    @State private var status = ""
+    @State private var follow = false
+    private var running:[Profile] { store.library.profiles.filter { store.states[$0.id] == "运行中" } }
+    private func apply() {
+        guard let source else { follow = false; return }
+        do {
+            let count = try store.synchronizeSize(source,to:targets)
+            status = "已调整 \(count) / \(targets.count) 个窗口。"
+            if count != targets.count { follow = false; status += "请检查窗口是否可调整大小。" }
+        } catch { follow = false; status = error.localizedDescription }
+    }
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            Picker("源窗口",selection:$source) {
+                Text("选择运行中的环境").tag(nil as UUID?)
+                ForEach(running) { Text($0.name).tag(Optional($0.id)) }
+            }.disabled(follow).onChange(of:source) { _,_ in targets.removeAll(); status = "" }
+            Text("目标窗口").bold()
+            List(running.filter { $0.id != source },selection:$targets) { p in
+                Text(p.name).tag(p.id)
+            }.disabled(follow)
+            HStack {
+                Button("同步一次") { apply() }.buttonStyle(ActionStyle()).disabled(follow)
+                Toggle("持续跟随尺寸",isOn:$follow)
+            }.disabled(source == nil || targets.isEmpty)
+            Text(status.isEmpty ? "至少启动两个环境。按住 ⌘ 选择多个目标。调整尺寸需要辅助功能权限，离开此页即停止跟随。" : status)
+                .foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
+        }
+        .task(id:follow) {
+            while follow && !Task.isCancelled {
+                apply()
+                do { try await Task.sleep(nanoseconds:900_000_000) } catch { return }
+            }
+        }.onChange(of:running.map(\.id)) { _,ids in
+            if let id = source, !ids.contains(id) { follow = false; source = nil }
+            targets.formIntersection(ids)
+            if targets.isEmpty { follow = false }
+        }.onDisappear { follow = false }
+    }
+}

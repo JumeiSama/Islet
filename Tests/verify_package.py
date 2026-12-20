@@ -1,0 +1,101 @@
+"""解压成品并运行独立浏览器验收。只使用临时目录和回环服务，禁止依赖开发目录。"""
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+import hashlib
+import json
+import plistlib
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+project = Path(__file__).resolve().parents[1]
+archive = Path(sys.argv[1]).resolve()
+tests = Path(sys.argv[2]).read_text().splitlines()
+if not any('独立监听、双路 Chrome' in x for x in tests) or any('FAIL:' in x for x in tests):
+    raise SystemExit('缺少成功的管理器回归结果')
+
+class LocalTest(BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def do_GET(self):
+        if self.path == '/' + self.server.token:
+            # 普通 HTTP 文档仅观察构造函数和内存属性，不能自行修改被测值。
+            body = b"""<script>
+            const values = [!!window.AudioContext,!!window.OfflineAudioContext,
+                            'deviceMemory' in navigator];
+            fetch(location.pathname + '/' + values.map(Number).join(''));
+            </script>"""
+        elif self.path.startswith('/' + self.server.token + '/'):
+            self.server.received = self.path.split('/')[-1]
+            body = b'ok'
+        else:
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header('Content-Type','text/html')
+        self.send_header('Cache-Control','no-store')
+        self.end_headers()
+        self.wfile.write(body)
+
+def regular(app, profile, block):
+    with HTTPServer(('127.0.0.1',0),LocalTest) as http:
+        http.token = secrets.token_hex(12)
+        http.received = None
+        http.timeout = 0.4
+        prefs = {'islet.privacy.blockOfflineAudio':block,'dom.webaudio.enabled':True,
+                 'browser.aboutwelcome.enabled':False,'browser.shell.checkDefaultBrowser':False,
+                 'browser.startup.homepage_override.mstone':'ignore','network.proxy.type':0}
+        (profile/'user.js').write_text(''.join('user_pref(%s,%s);\n'%(json.dumps(k),json.dumps(v)) for k,v in prefs.items()))
+        url = 'http://127.0.0.1:%d/%s'%(http.server_port,http.token)
+        browser = subprocess.Popen([app/'Contents/MacOS/firefox','-headless','-no-remote',
+                                    '-profile',profile,url],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic()+65
+            while not http.received and browser.poll() is None and time.monotonic()<deadline:
+                http.handle_request()
+        finally:
+            if browser.poll() is None:
+                browser.terminate()
+                try:
+                    browser.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    browser.kill()
+                    browser.wait()
+        if http.received != ('100' if block else '110'):
+            raise RuntimeError('常规 Gecko 页面返回值异常 '+str(http.received))
+        return {'blockOffline':block,'realtime':True,'offline':not block,'deviceMemory':False}
+
+with tempfile.TemporaryDirectory(prefix='islet-package-') as temp:
+    subprocess.run(['ditto','-x','-k',archive,temp],check=True)
+    root = Path(temp)/'Islet'
+    dual = 'Dual' in archive.name
+    apps = ['Islet.app','IsletGecko.app','Gecko-QA/IsletGecko.app'] + (['IsletChromium.app'] if dual else [])
+    result = {'versions':{},'archive':archive.name,'checks':[x for x in tests if x.startswith(('PASS:','QA ','  IsletGecko '))]}
+    for app in apps:
+        subprocess.run(['codesign','--verify','--strict','--deep',root/app],check=True)
+        result['versions'][app] = plistlib.loads((root/app/'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
+    assert result['versions']['Islet.app'] == '0.7.0'
+    with zipfile.ZipFile(root/'Islet-source.zip') as source:
+        assert source.testzip() is None
+        for folder in ['Sources','Kernel','Tests','Resources','scripts']:
+            for file in (project/folder).rglob('*'):
+                if file.is_file() and file.suffix not in ['.pyc'] and file.name != '.DS_Store':
+                    assert source.read('Islet/'+str(file.relative_to(project))) == file.read_bytes(),file
+    for file in ['inspect.html','IsletDeviceTest.html']:
+        assert (root/'Islet.app/Contents/Resources'/file).read_bytes() == (project/('Resources' if file=='inspect.html' else 'Kernel/QA')/file).read_bytes()
+    profile = Path(temp)/'Profile'
+    profile.mkdir()
+    result['regular'] = [regular(root/'IsletGecko.app',profile,flag) for flag in (False,True,False)]
+    qa = subprocess.check_output(['python3','-B','run.py','--gpu','包内检查','--memory','12.5','--noise','-54'],cwd=root/'Gecko-QA',timeout=120)
+    result['qa'] = json.loads(qa)
+    assert result['qa']['passed']
+    if dual:
+        result['blink'] = subprocess.check_output(['python3',project/'Kernel/Chromium/smoke.py',root/'IsletChromium.app'],text=True).splitlines()
+    with archive.open('rb') as f:
+        result['sha256'] = hashlib.file_digest(f,'sha256').hexdigest()
+    path = archive.with_suffix('.tests.json')
+    path.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
+    print(result['versions'],result['sha256'],path)

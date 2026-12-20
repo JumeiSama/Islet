@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Islet 屿境浏览器 · 品牌图形</title>
+<style>
+*{box-sizing:border-box}
+:root{font:100%/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#172537;background:#f4f6f9}
+body{margin:auto;width:min(90%,75rem);padding:1.8rem 0 2.5rem}
+header,nav,footer,section,.lockup{display:flex;align-items:center}
+header,footer{justify-content:space-between;flex-wrap:wrap}
+header{margin-bottom:1.4rem}
+nav{gap:1rem;flex-wrap:wrap}
+a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;color:inherit;text-decoration:none;font-size:.92rem}
+a:hover{text-decoration:underline;text-underline-offset:4px}
+:focus-visible{outline:3px solid #00757d;outline-offset:3px}
+section{height:clamp(18rem,30vw,26rem);overflow:hidden;justify-content:space-around;border-radius:1.6rem;
+ background:linear-gradient(150deg,#172537 12%,#263953 61%,#354c64 61.1%,#192b42 78%,#274861 78.1%,#192b42);color:#fff}
+.lockup{gap:1.25vw}
+.lockup img{width:clamp(5rem,11vw,10rem);filter:brightness(0) invert(1)}
+h1{font-size:clamp(3.2rem,7vw,6.5rem);letter-spacing:-.035em;font-weight:670;margin:0;line-height:1}
+p{margin:.65rem 0 0;font-size:clamp(.9rem,1.48vw,1.45rem);font-weight:470;letter-spacing:.19em}
+.render{height:91%;filter:drop-shadow(0 12px 12px #03152440)}
+.variants{display:grid;grid-template-columns:repeat(6,1fr);gap:1rem;margin:1.1rem 0 1.8rem}
+.variants a{flex-direction:column;background:white;gap:1.2rem;border-radius:1.1rem;padding:2rem 0 1.35rem}
+.variants img{width:55%;max-width:7rem}
+footer{border-top:1px solid #d6dfe7;color:#465a72;padding-top:1rem;gap:.9rem;font-size:.88rem}
+footer span{display:flex;align-items:center;gap:.75rem}
+footer img{width:3rem}
+@media(max-width:760px){
+ .variants{grid-template-columns:repeat(3,1fr);gap:.6rem}
+ nav{gap:.25rem}
+ section{flex-direction:column;height:auto;padding:2rem 0}
+ .render{width:58%;height:auto;margin-top:1rem}
+ .lockup{gap:.1rem}
+ .variants a{padding:1.15rem 0 .8rem;gap:.6rem}
+}
+@media(prefers-color-scheme:dark){
+ :root{background:#0e1520;color:#edf5fc}
+ .variants a{background:#1e2a3b}
+ footer{color:#c3cfdb;border-color:#465a72}
+ footer img{filter:brightness(0) invert(1)}
+}
+</style>
+<header><strong>Islet　品牌图形</strong>
+<nav aria-label="下载主标志"><a href="Islet.svg" download>SVG</a><a href="Islet.png" download>PNG</a><a href="Islet.icns" download>ICNS</a><a href="Islet-mono.svg" download>单色版</a></nav></header>
+<section><div class="lockup"><img src="Islet-mono.svg" alt=""><div><h1>Islet</h1><p>屿境浏览器</p></div></div>
+<img class="render" src="../../Site/prism.png" alt="三片平行切面组成的立体标志"></section>
+<div class="variants">
+<a href="Islet-white.svg" download><img src="Islet-white.svg" alt="">瓷白</a>
+<a href="Islet.svg" download><img src="Islet.svg" alt="">石墨</a>
+<a href="Islet-blue.svg" download><img src="Islet-blue.svg" alt="">雾蓝</a>
+<a href="Islet-sage.svg" download><img src="Islet-sage.svg" alt="">松绿</a>
+<a href="Islet-iris.svg" download><img src="Islet-iris.svg" alt="">藤紫</a>
+<a href="Islet-sand.svg" download><img src="Islet-sand.svg" alt="">砂金</a>
+</div>
+<footer><span><img src="Islet-mono.svg" alt="">选择图标下载对应的 SVG 文件</span><a href="../../Site/index.html#workspace">预览工作区外观 ↗</a></footer>
+</html>

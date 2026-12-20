@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Islet · blue</title>
+  <defs><linearGradient id="tile" x1="0.21" y1="0" x2="0.76" y2="1">
+    <stop stop-color="#476895"/><stop offset="1" stop-color="#1D355D"/>
+  </linearGradient></defs>
+  <path fill="url(#tile)" d="M512 0C291 0 180 0 90 90S0 291 0 512s0 332 90 422 201 90 422 90 332 0 422-90 90-201 90-422 0-332-90-422S733 0 512 0Z"/>
+  <path fill="#FFFFFF" d="M222 396 Q222 360 257 340 L558 166 Q601 141 601 191 V310 L222 529Z"/>
+  <path fill="#C5DEFF" d="M222 594 L802 259 V430 L222 765Z"/>
+  <path fill="#83B5F4" d="M423 714 L802 495 V628 Q802 664 767 684 L466 858 Q423 883 423 833Z"/>
+</svg>

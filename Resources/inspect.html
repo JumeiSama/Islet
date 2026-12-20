@@ -1,0 +1,921 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- 图标、插画和脚本全部内嵌。即使作为 file: 首页打开，也不需要放行任何外部资源。 -->
+<!-- 仅允许当前文档在内存中生成的 Blob Worker。脚本仍不可从网络加载，连接也保持禁用。 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Islet · 指纹防护检测</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f3f6f9;
+  --surface: #fff;
+  --ink: #172838;
+  --muted: #586a79;
+  --line: #e2e9ee;
+  --sea: #026f62;
+  --soft: #e6f5f1;
+  --warn: #a0460b;
+  --tint: #fff4e4;
+  --sky: #c1eae4;
+  --mist: #eefaf7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #101923;
+    --surface: #192633;
+    --ink: #edf5fa;
+    --muted: #aec0ce;
+    --line: #2d3e4b;
+    --sea: #72dfc5;
+    --soft: #203f40;
+    --warn: #ffbd7b;
+    --tint: #422f24;
+    --sky: #205261;
+    --mist: #183039;
+  }
+  .landscape { filter: brightness(.74) saturate(.8) }
+}
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+main { width: min(1060px, 92%); margin: 0 auto; padding: 26px 0 }
+header, .brand, button, h2, .summary, footer { display: flex; align-items: center }
+header { justify-content: space-between; gap: 12px; margin-bottom: 22px }
+.brand { gap: 11px; font-size: 21px; font-weight: 720; letter-spacing: -.02em }
+.brand small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: .04em;
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+}
+svg { flex: none; fill: none; stroke: currentColor; stroke-linejoin: round; stroke-linecap: round }
+.mark {
+  padding: 7px;
+  color: white;
+  background: linear-gradient(145deg, #29c5a9, #00685b);
+  border-radius: 12px;
+  box-shadow: 0 2px 4px #004c411a;
+}
+button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 7px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--sea);
+  color: var(--surface);
+  cursor: pointer;
+}
+button:hover { filter: brightness(1.1) }
+button:active { opacity: .8 }
+button:focus-visible { outline: 3px solid var(--sea); outline-offset: 3px }
+h1, h2, dl, dd, p { margin: 0 }
+.hero, .panel {
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: 0 3px 10px #15314204;
+}
+.hero {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(102deg, var(--surface) 10%, var(--mist) 53%, var(--sky));
+  padding: 24px 28px;
+}
+.landscape {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  width: min(54%, 540px);
+  stroke: none;
+  mask-image: linear-gradient(to right, transparent, black 32%);
+}
+h1 { font-size: clamp(23px, 3vw, 29px); letter-spacing: -.025em; line-height: 1.35 }
+.hero p { margin-top: 6px; color: var(--muted); font-size: 13px }
+.summary { flex-wrap: wrap; gap: 6px 14px; margin-top: 16px; font-size: 13px; color: var(--muted) }
+.summary span + span { border-left: 1px solid var(--line); padding-left: 14px }
+.summary b { color: var(--ink); font-size: 16px }
+#diffCount { color: var(--sea) }
+#diffCount.mismatch { color: var(--warn) }
+.panel {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#experiment[hidden], #experiment [hidden] { display: none }
+#experiment { grid-template-columns: minmax(0, 1fr); padding: 20px 24px }
+#experiment h2 { color: var(--sea) }
+#experiment dl { display: flex; gap: 12px 36px; flex-wrap: wrap }
+#experiment dl > div { display: block; border: none }
+#experiment dt { font-size: 12px }
+#experiment dd { text-align: left; margin-top: 2px; font-size: 16px }
+#experiment .plots:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(230px,100%),1fr)); gap: 14px }
+#experiment figure { margin: 0; color: var(--muted); font-size: 12px }
+#experiment figure svg { display: block; width: 100%; margin-top: 5px; border-radius: 8px; background: var(--mist); stroke: var(--sea) }
+#experiment polyline { stroke-width: 1.4; vector-effect: non-scaling-stroke }
+#labStatus { color: var(--muted); font-size: 13px; margin-top: 6px }
+section { min-width: 0; padding: 19px 24px 8px }
+section + section { border-left: 1px solid var(--line) }
+h2 { font-size: 16px; font-weight: 650; gap: 9px; margin-bottom: 7px }
+h2 svg, footer svg { color: var(--sea); width: 20px; height: 20px; stroke-width: 1.8 }
+.subheading { margin-top: 15px; border-top: 1px solid var(--line); padding-top: 15px }
+.hint, dt small { display: block; color: var(--muted); font-size: 12px; font-weight: 400 }
+.hint { margin: 2px 0 5px }
+.guide {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--mist);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.guide strong { display: block; color: var(--ink); font-size: 13px; margin-bottom: 3px }
+.primary .worker { background: var(--mist); padding-inline: 10px }
+.worker dd, dd.aggregate { font-weight: 650 }
+dd[data-state="unknown"] { color: var(--muted) }
+dd[data-state="different"] { color: var(--warn) }
+dd[data-state="same"] { color: var(--sea) }
+.primary dt { color: var(--ink); font-weight: 550 }
+.primary dl > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) }
+dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 4px 12px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+dl > div + div { border-top: 1px solid var(--line) }
+dt { color: var(--muted) }
+dd { font-weight: 550; text-align: right; unicode-bidi: isolate; white-space: pre-wrap }
+.wide { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 4px 24px }
+.wide > div { grid-template-columns: 150px minmax(0, 1fr) }
+#ua { text-align: left; font: 13px/1.6 ui-monospace, Menlo, monospace }
+#peripherals { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 22px }
+#peripherals span { white-space: nowrap }
+.capabilities dd.available { color: var(--sea) }
+.capabilities dd.unavailable { color: var(--muted) }
+.comparison {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--sea);
+  font-weight: 500;
+}
+.wide .comparison { text-align: left }
+.mismatch .comparison {
+  background: var(--tint);
+  color: var(--warn);
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+footer { align-items: flex-start; gap: 9px; margin: 18px 4px 0; font-size: 12px; color: var(--muted); line-height: 1.8 }
+footer svg { width: 17px; height: 17px; margin-top: 2px }
+@media (max-width: 780px) {
+  main { max-width: 620px; padding-top: 18px }
+  header { margin-bottom: 16px }
+  .panel { grid-template-columns: minmax(0, 1fr); margin-top: 14px }
+  section { padding: 16px 18px 6px }
+  section + section { border-left: none; border-top: 1px solid var(--line) }
+  .wide { padding: 4px 18px }
+  .wide > div { grid-template-columns: minmax(0, 1fr); gap: 7px }
+  #peripherals { justify-content: flex-start }
+  .hero { padding: 20px 18px }
+  .landscape { width: 48% }
+}
+@media (max-width: 560px) {
+  .hero { padding-bottom: 73px }
+  .landscape { width: 300px; bottom: -4px }
+  .summary { margin-top: 10px }
+  #peripherals { display: grid; grid-template-columns: 1fr 1fr; text-align: left; gap: 6px }
+  .brand small { display: none }
+  dl > div { font-size: 13px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg class="mark" width="40" height="40" viewBox="0 0 32 32" stroke-width="2.6" aria-hidden="true">
+        <path d="M3 10L16 4L29 10L16 16Z" fill="white"/><path d="M3 16L16 22L29 16M3 22L16 28L29 22"/>
+      </svg>
+      Islet <small>屿境浏览器</small>
+    </div>
+    <button id="refresh" type="button">
+      <svg width="16" height="16" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true">
+        <path d="M20 11a8 8 0 1 0-2 6.3M20 4v7h-7"/>
+      </svg>
+      重新检测
+    </button>
+  </header>
+
+  <div class="hero">
+    <!-- 纯矢量海岛插画不使用待测的 Canvas，关闭像素读取也能正常显示。 -->
+    <svg class="landscape" viewBox="0 0 540 166" aria-hidden="true">
+      <circle cx="277" cy="71" r="39" fill="#fff7d5" opacity=".9"/>
+      <path fill="#8bcac5" opacity=".48" d="M0 112Q62 90 97 93T174 77Q204 67 239 93T345 98L459 62Q490 45 540 52V166H0Z"/>
+      <path fill="#66b3b2" opacity=".65" d="M0 99Q64 68 107 84T196 110Q298 117 373 95T478 83L540 63V166H0Z"/>
+      <path fill="#92d5ce" d="M0 113H540V166H0Z"/>
+      <path fill="#51afa8" d="M0 138Q100 122 238 137T540 130V166H0Z"/>
+      <path fill="#218e89" d="M0 163Q88 145 213 156T438 147L540 132V166H0Z"/>
+      <path stroke="#edfffa" stroke-width="2" opacity=".72" d="M202 120h72m-36 5h62m-46 7h20m-46 9h32m12 0h9m49 9h49m45-12h75m-357 8h37"/>
+      <path fill="#28817c" d="M296 129Q337 118 361 99T414 93Q458 100 500 115L540 118V129Z"/>
+      <path fill="#10545a" d="M317 132L357 114L378 110L401 105L439 113L471 98L483 103L507 87L540 78V132Z"/>
+      <path fill="#166b64" d="M337 112l9-28 9 24h-5l5 6zm72-11 10-33 10 33h-5l6 9h-24l7-9zm20 8 7-23 9 24zm38-6 11-36 11 36zm32-14 14-46 16 46z"/>
+      <path fill="#fffefa" d="M375 94l5-41h13l5 41z"/>
+      <path fill="#ed8660" d="M378 70h17l1 8h-19zM376 44l10-8 11 8z"/>
+      <path fill="#164e57" d="M375 51h23v4h-23zM379 44h15v8h-15zM384 85h5v9h-5z"/>
+      <path fill="#ffde8b" d="M382 45h9v6h-9z"/>
+      <path stroke="#347778" stroke-width="2" d="M179 49q6-2 10 4 1-6 7-7m11-11q5-1 8 3 1-5 6-6m-3 26q4-2 7 2 1-4 5-5"/>
+      <path fill="#fffef6" d="M182 90v39h-25zM185 102l14 27h-14z"/>
+      <path fill="#1a6266" d="M153 132h50l-7 6h-34z"/>
+    </svg>
+    <h1>指纹防护检测</h1>
+    <p>仅读取当前页面可见的信息，不联网、不保存结果。</p>
+    <div class="summary" role="status" aria-atomic="true">
+      <span>参数已对照 <b id="checkedCount">0</b> 项</span>
+      <span>差异 <b id="diffCount">0</b> 项</span>
+      <span id="summaryNote">未指定期望值</span>
+    </div>
+  </div>
+  <noscript>请启用 JavaScript 以读取当前浏览器环境。</noscript>
+
+  <section class="panel" id="experiment" hidden>
+    <h2>离线实验</h2>
+    <p class="hint">GPU 与内存为手动输入的模拟值，仅在本页显示。实验不计入上方实测统计。</p>
+    <dl>
+      <div hidden><dt>模拟 GPU 型号</dt><dd id="labGPU"></dd></div>
+      <div hidden><dt>模拟内存</dt><dd id="labGiB"></dd></div>
+      <div hidden><dt>目标噪声</dt><dd id="labTarget"></dd></div>
+      <div hidden><dt>实测噪声 RMS</dt><dd id="labLevel"></dd></div>
+      <div hidden><dt>信噪比</dt><dd id="labSNR"></dd></div>
+    </dl>
+    <div class="plots" id="labPlots" hidden>
+      <figure>原始测试音<svg viewBox="0 0 300 72" aria-hidden="true"><polyline id="labClean"/></svg></figure>
+      <figure>加噪后 · 同一纵轴<svg viewBox="0 0 300 72" aria-hidden="true"><polyline id="labMix"/></svg></figure>
+      <figure>两者之差 · 独立缩放<svg viewBox="0 0 300 72" aria-hidden="true"><polyline id="labDiff"/></svg></figure>
+    </div>
+    <p id="labStatus" role="status"></p>
+  </section>
+
+  <div class="panel capabilities primary">
+    <section>
+      <h2>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5m-9 5v10"/></svg>
+        Canvas 与 WebGL
+      </h2>
+      <p class="hint">Canvas 只比较固定色块。回读变化本身无法证明原因。</p>
+      <dl>
+        <div><dt>Canvas 像素读回<small>getImageData</small></dt><dd id="canvas">—</dd></div>
+        <div><dt>WebGL 1 上下文</dt><dd id="gl">—</dd></div>
+        <div><dt>WebGL 1 调试扩展</dt><dd id="debug1">—</dd></div>
+        <div><dt>WebGL 2 上下文</dt><dd id="gl2">—</dd></div>
+        <div><dt>WebGL 2 调试扩展</dt><dd id="debug2">—</dd></div>
+        <div><dt>WebGL 渲染入口</dt><dd class="aggregate" id="webgl">—</dd></div>
+        <div><dt>调试信息暴露</dt><dd class="aggregate" id="debug">—</dd></div>
+      </dl>
+      <p class="guide"><strong>怎样判断 WebGL 保留渲染？</strong>
+        至少一版能创建上下文，且所有可用版本都无法获取调试扩展，才符合 Firefox 的 debug=off。<br>
+        本页只检查 WEBGL_debug_renderer_info 是否可获取，不读取显卡厂商或型号。</p>
+    </section>
+    <section>
+      <h2>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 9v6"/></svg>
+        Web Audio
+      </h2>
+      <p class="hint">默认只检查构造函数。选择 44.1 或 48 kHz 后实测默认采样率。</p>
+      <dl>
+        <div><dt>实时音频 API<small>AudioContext</small></dt><dd id="audio">—</dd></div>
+        <div><dt>离线音频 API<small>OfflineAudioContext</small></dt><dd id="offline">—</dd></div>
+        <div><dt>音频接口汇总</dt><dd class="aggregate" id="audioSummary">—</dd></div>
+        <div><dt>实时采样率</dt><dd id="audioRate">未请求</dd></div>
+      </dl>
+      <h2 class="subheading">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z"/></svg>
+        CPU 与内存
+      </h2>
+      <p class="hint">并发上限只核对网页报告值。Worker 与主页面单独对照，不计入上方参数统计。</p>
+      <dl>
+        <div><dt>CPU 并发数<small>hardwareConcurrency</small></dt><dd id="cpu">—</dd></div>
+        <div><dt>内存接口<small>deviceMemory</small></dt><dd id="memory">—</dd></div>
+        <div class="worker"><dt>Worker · CPU</dt><dd id="workerCpu">未验证</dd></div>
+        <div class="worker"><dt>Worker · 内存</dt><dd id="workerMemory">未验证</dd></div>
+      </dl>
+    </section>
+  </div>
+
+  <div class="panel capabilities">
+    <section>
+      <h2>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M8 21h8m-4-3v3"/></svg>
+        环境与显示
+      </h2>
+      <dl>
+        <div><dt>浏览器语言</dt><dd id="lang">—</dd></div>
+        <div><dt>时区</dt><dd id="tz">—</dd></div>
+        <div><dt>内核报告的平台</dt><dd id="platform">—</dd></div>
+        <div><dt>窗口外框</dt><dd id="size">—</dd></div>
+        <div><dt>页面视口</dt><dd id="viewport">—</dd></div>
+        <div><dt>屏幕尺寸</dt><dd id="screen">—</dd></div>
+        <div><dt>设备像素比（DPR）</dt><dd id="dpr">—</dd></div>
+        <div><dt>颜色偏好</dt><dd id="theme">—</dd></div>
+      </dl>
+    </section>
+    <section>
+      <h2>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 9v6"/></svg>
+        其他接口
+      </h2>
+      <dl>
+        <div><dt>WebGPU</dt><dd id="gpu">—</dd></div>
+        <div><dt>网页定位 API</dt><dd id="geo">—</dd></div>
+        <div><dt>WebXR</dt><dd id="xr">—</dd></div>
+        <div><dt>计算压力 API</dt><dd id="pressure">—</dd></div>
+        <div><dt>WebRTC</dt><dd id="rtc">—</dd></div>
+        <div><dt>媒体设备 API</dt><dd id="media">—</dd></div>
+        <div><dt>屏幕捕获 API</dt><dd id="capture">—</dd></div>
+        <div><dt>本地字体 API</dt><dd id="fonts">—</dd></div>
+        <div><dt>通知 API</dt><dd id="notifications">—</dd></div>
+      </dl>
+    </section>
+    <dl class="wide">
+      <div><dt>浏览器标识 · UA</dt><dd id="ua">—</dd></div>
+      <div>
+        <dt>外设 API</dt>
+        <dd id="peripherals"><span>蓝牙 <b id="bluetooth">—</b></span><span>HID <b id="hid">—</b></span><span>USB <b id="usb">—</b></span><span>串口 <b id="serial">—</b></span></dd>
+      </div>
+    </dl>
+  </div>
+
+  <footer>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3.5 5v6q0 7 8.5 11 8.5-4 8.5-11V5L12 2Z"/><path d="m8 12 3 3 5-6"/></svg>
+    <p>接口可用不代表已授权。浏览器可能限制 Canvas 读回或提示授权，无需放行。采样率检测不播放声音。<br>
+    本页不枚举设备或字体，不计算指纹哈希，不检测公网 IP 或代理连通性。临时 Worker 仅在本页内传递两项硬件读数。</p>
+  </footer>
+</main>
+<script>
+'use strict';
+
+const byId = id => document.getElementById(id);
+
+// 浏览器属性与地址片段都可能含有标记字符，只把它们作为文本显示。
+// 同一个值不重复写入，避免窗口拖动时反复打断文本选择和读屏播报。
+function show(id, value) {
+  const node = byId(id);
+  const text = String(value ?? '未提供');
+  if (node.textContent !== text) node.textContent = text;
+}
+
+// 有些内核连读取属性都会抛出异常。逐项隔离，保留“无法确认”这一状态，
+// 防止把一次探测失败误报成符合 off 的结果。
+function read(probe) {
+  try {
+    return probe() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function showAPI(id, available, enabled = '可用', disabled = '不可用', unknown = '无法确认') {
+  const node = byId(id);
+  node.classList.toggle('available', available === true);
+  node.classList.toggle('unavailable', available === false);
+  show(id, available === null ? unknown : available ? enabled : disabled);
+  return available;
+}
+
+// 三态约定：false 只表示明确不存在，null 表示探测失败或结果异常。
+// 用 in 检查原型链，避免把浏览器原生的原型属性漏掉。属性存在却读不到
+// 合法对象时保留未知，不能用 !!value 把异常结果折算成已关闭。
+function entry(owner, key, type = 'object') {
+  return read(() => {
+    if (!(key in owner)) return false;
+    const value = owner[key];
+    return value != null && typeof value === type ? value : null;
+  });
+}
+
+// 同一接口可能有 WebKit 旧名称。各入口独立读取，一个抛错不应遮住另一个。
+// 保留构造函数引用，只有采样率检查明确启用时才会实例化实时上下文。
+function constructorFor(...keys) {
+  const candidates = keys.map(key => entry(window, key, 'function'));
+  return candidates.find(value => typeof value === 'function') ??
+         (candidates.includes(null) ? null : false);
+}
+
+function exposed(value) {
+  return value == null ? null : value !== false;
+}
+
+function checkCanvas() {
+  // 固定、不透明的 RGBA 图案不涉及字体或外部图片。只比较这一次读回，
+  // 不序列化画布、不显示像素，也不根据变化推断具体的保护算法。
+  const context = read(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    return canvas.getContext('2d');
+  });
+  if (!context) {
+    show('canvas', '未验证 · 无法创建 2D 上下文');
+    return null;
+  }
+  const getter = entry(context, 'getImageData', 'function');
+  if (getter === false) {
+    show('canvas', '像素读取接口不存在');
+    return 'off';
+  }
+  const pattern = read(() => {
+    const image = context.createImageData(64, 64);
+    for (let i = 0; i < image.data.length; i++) {
+      image.data[i] = i % 4 === 3 ? 255 : (i*i + 3*i) % 251;
+    }
+    context.putImageData(image, 0, 0);
+    return image.data;
+  });
+  if (!getter || !pattern) {
+    show('canvas', '未验证 · 无法准备读回');
+    return null;
+  }
+  try {
+    const pixels = getter.call(context, 0, 0, 64, 64).data;
+    if (!(pixels instanceof Uint8ClampedArray) || pixels.length !== 64 * 64 * 4) {
+      show('canvas', '未验证 · 像素数据异常');
+      return null;
+    }
+    const changed = pixels.some((value, index) => value !== pattern[index]);
+    show('canvas', changed ? '可读取（回读值有变化）' : '可读取');
+    return changed ? 'changed' : 'on';
+  } catch (error) {
+    // 仅实际读取抛出 SecurityError 才能确认被阻止。准备画布时的异常不算。
+    if (error?.name === 'SecurityError') {
+      show('canvas', '读取被阻止');
+      return 'off';
+    }
+    show('canvas', '未验证 · 读取失败');
+    return null;
+  }
+}
+
+function checkGL(type) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext(type);
+  // getContext 正常返回 null 表示本版不可用。调用抛错则交给外层 read，
+  // 与“无上下文”分开。上下文丢失时 getExtension 也可能返回 null。
+  if (context === null) return {active:false, debug:null};
+  if (!context || context.isContextLost?.()) return null;
+  try {
+    const debug = read(() => {
+      const extension = context.getExtension('WEBGL_debug_renderer_info');
+      if (context.isContextLost?.()) return null;
+      if (extension === null) return false;
+      return typeof extension === 'object' ? true : null;
+    });
+    return {active:true, debug};
+  } finally {
+    // 每次使用独立的小画布，查询完成后尽快释放图形资源。
+    read(() => context.getExtension('WEBGL_lose_context')?.loseContext());
+  }
+}
+
+// 组合项只占一个期望值。有一个肯定结果即可确认存在，必须全部明确否定才算关闭。
+function anyAvailable(values) {
+  if (values.includes(true)) return true;
+  return values.every(value => value === false) ? false : null;
+}
+
+function checkGraphics() {
+  const contexts = ['webgl', 'webgl2'].map((type, i) => {
+    const result = read(() => checkGL(type));
+    const active = result?.active ?? null;
+    const debug = result?.debug ?? null;
+    showAPI(i === 0 ? 'gl' : 'gl2', active, '已创建', '无上下文');
+    showAPI('debug' + (i + 1), debug, '可获取', '不可获取',
+            active === false ? '不适用 · 无上下文' : '无法确认');
+    return {active, debug};
+  });
+  const webgl = showAPI('webgl', anyAvailable(contexts.map(item => item.active)),
+                        '至少一版可用', '两版均不可用');
+
+  // Firefox 的 debug=off 同时要求保留渲染入口。只跳过明确缺失的版本，
+  // 另一版如果探测失败，仍不能断言所有入口都隐藏了调试信息。
+  const possible = contexts.filter(item => item.active !== false);
+  let debug;
+  if (webgl === false) {
+    debug = 'no-context';
+    showAPI('debug', null, undefined, undefined, '无上下文 · 未保留渲染');
+  } else {
+    debug = showAPI('debug', anyAvailable(possible.map(item => item.debug)),
+                    '可获取调试扩展', '可用版本均未开放');
+  }
+  return {webgl, gl2:contexts[1].active, debug};
+}
+
+function checkCapabilities() {
+  const results = {canvas:checkCanvas(), ...checkGraphics()};
+  const realtime = constructorFor('AudioContext', 'webkitAudioContext');
+  const offline = constructorFor('OfflineAudioContext', 'webkitOfflineAudioContext');
+  // audio=off 要求两种构造函数均未暴露。静音、挂起、无法播放都不能说明接口被关闭。
+  results.offline = exposed(offline);
+  results.audio = anyAvailable([
+    showAPI('audio', exposed(realtime), '已暴露', '未暴露'),
+    showAPI('offline', exposed(offline), '已暴露', '未暴露')
+  ]);
+  showAPI('audioSummary', results.audio, '至少一类已暴露', '两类均未暴露');
+
+  // 其余检测只读取接口，不创建对等连接、不枚举设备、不触发权限申请。
+  const media = entry(navigator, 'mediaDevices');
+  const mediaMethod = key => media ? entry(media, key, 'function') : media;
+  const apis = {
+    gpu: entry(navigator, 'gpu'),
+    geo: entry(navigator, 'geolocation'),
+    rtc: constructorFor('RTCPeerConnection', 'webkitRTCPeerConnection'),
+    media: mediaMethod('getUserMedia'),
+    capture: mediaMethod('getDisplayMedia'),
+    fonts: entry(window, 'queryLocalFonts', 'function'),
+    xr: entry(navigator, 'xr'),
+    pressure: entry(window, 'PressureObserver', 'function'),
+    notifications: entry(window, 'Notification', 'function')
+  };
+  for (const [id, api] of Object.entries(apis)) {
+    results[id] = showAPI(id, exposed(api));
+  }
+  const ports = ['bluetooth', 'hid', 'usb', 'serial'];
+  results.peripherals = anyAvailable(ports.map(id =>
+    showAPI(id, exposed(entry(navigator, id)))
+  ));
+  return {results, realtime};
+}
+
+// 只接受明确且唯一的请求。直接读取默认的 sampleRate，不能把期望值传入
+// 构造函数，否则测到的会是页面主动选择的值。无需创建任何节点、连接输出或恢复播放。
+function measureRate(realtime) {
+  if (!realtime) {
+    show('audioRate', realtime === false ? '未验证 · 无实时接口' : '未验证 · 接口未知');
+    return null;
+  }
+  let context;
+  try {
+    context = new realtime();
+    const rate = context.sampleRate;
+    if (!Number.isFinite(rate) || rate <= 0) {
+      show('audioRate', '未验证 · 采样率异常');
+      return null;
+    }
+    show('audioRate', rate + ' Hz');
+    return rate;
+  } catch {
+    show('audioRate', '未验证 · 创建或读取失败');
+    return null;
+  } finally {
+    // 即使读取抛错也立刻发起关闭。关闭异步完成，无需等待它才能显示本次读数。
+    if (context) read(() => context.close().catch(() => {}));
+  }
+}
+
+// 主页面和临时 Worker 共用这段自包含的读取逻辑，保证两端使用相同的有效值标准。
+// 只有属性确实不在对象及原型链上才返回 false。读取抛错、存在但返回 undefined、
+// 零或异常类型一律返回 null，不能把它们解释为隐藏成功或很低的并发数。
+function hardwareSnapshot(nav) {
+  function numeric(key, integer) {
+    try {
+      if (!(key in nav)) return false;
+      const value = nav[key];
+      if (!Number.isFinite(value) || value <= 0) return null;
+      return integer && !Number.isSafeInteger(value) ? null : value;
+    } catch {
+      return null;
+    }
+  }
+  return {
+    cpu: numeric('hardwareConcurrency', true),
+    memory: numeric('deviceMemory', false)
+  };
+}
+
+function hardwareText(key, value) {
+  if (value === false) return '未暴露';
+  if (value == null) return '无法确认';
+  return key === 'cpu' ? value + ' 个逻辑处理器' : '已暴露 · ' + value + ' GiB';
+}
+
+function displayWorker(main, snapshot, fallback = '未验证') {
+  for (const [key, id] of [['cpu', 'workerCpu'], ['memory', 'workerMemory']]) {
+    const value = snapshot?.[key];
+    // 两端均明确没有接口是可验证的一致。任一端未知，即使两端都读不到也不能判一致。
+    const known = value != null && main[key] != null;
+    const same = main[key] === value;
+    byId(id).dataset.state = !known ? 'unknown' : same ? 'same' : 'different';
+    const verdict = !known ? '未验证' : same ? '一致' : '不一致';
+    show(id, snapshot ? verdict + ' · ' + hardwareText(key, value) : fallback);
+  }
+}
+
+let cancelWorker;
+function checkWorker(main) {
+  // 刷新时先终止上一轮，避免延迟消息把新结果覆盖。Worker 单独展示，
+  // 不阻塞页面同步完成参数对照，也不会因本地 file: 页的 Worker 限制增加差异。
+  cancelWorker?.();
+  let url, worker, timer;
+  let finished = false;
+  function finish(snapshot) {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    worker?.terminate();
+    if (url) URL.revokeObjectURL(url);
+    cancelWorker = null;
+    displayWorker(main, snapshot);
+  }
+  cancelWorker = () => finish(null);
+  displayWorker(main, null, '验证中…');
+  try {
+    // Blob 继承创建页面的源，脚本只有本页固定函数和一次回传。
+    // 不拼接地址片段或测量值，不加载外部脚本，也不向其他页面发送消息。
+    const source = 'self.postMessage((' + hardwareSnapshot.toString() + ')(self.navigator));';
+    url = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
+    worker = new Worker(url);
+    worker.onmessage = event => finish(event.data);
+    worker.onerror = worker.onmessageerror = () => finish(null);
+    timer = setTimeout(() => finish(null), 2000);
+  } catch {
+    // 浏览器可能禁用 Worker、Blob 地址或本地文件的脚本执行，均不尝试联网回退。
+    finish(null);
+  }
+}
+
+const darkMode = read(() => window.matchMedia('(prefers-color-scheme: dark)'));
+const lightMode = read(() => window.matchMedia('(prefers-color-scheme: light)'));
+
+function dimensions(width, height) {
+  return Number.isFinite(width) && Number.isFinite(height) ? width + ' × ' + height : null;
+}
+
+function readEnvironment() {
+  const languages = read(() => Array.from(navigator.languages)) ?? [];
+  // 启动器会附带回退语言。完整列表供人查看，对照仅使用首选语言。
+  const lang = read(() => navigator.language) || languages[0] || null;
+  const tz = read(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const ua = read(() => navigator.userAgent);
+  const dpr = read(() => window.devicePixelRatio);
+  const theme = darkMode?.matches ? 'dark' : lightMode?.matches ? 'light' : null;
+  show('lang', [lang, ...languages.filter(item => item !== lang)].filter(Boolean).join(' · ') || null);
+  show('tz', tz);
+  show('ua', ua);
+  show('platform', read(() => navigator.platform) || null);
+  // 比较窗口外框，不把浏览器工具栏占用或系统屏幕的尺寸误认为窗口配置。
+  const outer = read(() => dimensions(window.outerWidth, window.outerHeight));
+  show('size', outer);
+  show('viewport', read(() => dimensions(window.innerWidth, window.innerHeight)));
+  show('screen', read(() => dimensions(window.screen.width, window.screen.height)));
+  show('dpr', dpr);
+  show('theme', theme === 'dark' ? '深色（dark）' : theme === 'light' ? '浅色（light）' : null);
+  return {lang, tz, ua, dpr, theme, size:outer?.replace(' × ', 'x')};
+}
+
+// 只允许约定的键参与对照，避免把未知参数用作 DOM id，也避免把
+// 没有配置期望值的读数计入差异。
+const fields = {
+  lang: {label: '首选语言'},
+  tz: {},
+  size: {label:"窗口外框"},
+  ua: {},
+  dpr: {},
+  theme: {},
+  cpu: {label:'并发上限 ≤'},
+  memory: {off:'不提供内存接口', on:'提供内存接口'},
+  audio: {id:'audioSummary', off:'两类音频 API 均未暴露', on:'至少一类音频 API 已暴露'},
+  offline: {off:'离线音频不可用'},
+  audioRate: {label:'采样率'},
+  debug: {off:'保留至少一版 WebGL 且均不可获取调试扩展', on:'至少一版可获取调试扩展'},
+  rtc: {},
+  gpu: {},
+  geo: {},
+  media: {},
+  gl2: {},
+  webgl: {off: 'WebGL 两版均不可用', on: 'WebGL 至少一版可用'},
+  canvas: {off: '不可读取', on: '可读取', guarded: '读取受限或返回值有变化'},
+  fonts: {},
+  peripherals: {off: '四项均不可用', on: '至少一项可用'},
+  xr: {},
+  pressure: {},
+  capture: {},
+  notifications: {}
+};
+
+function matches(key, actual, expected) {
+  if (actual == null || expected === '') return false;
+  if (key === 'cpu') return ['2','4','8'].includes(expected) && actual > 0 && actual <= Number(expected);
+  if (key === 'audioRate') return ['44100','48000'].includes(expected) && actual === Number(expected);
+  if (key === 'debug' && actual === 'no-context') return false;
+  if (key === 'canvas' && expected === 'guarded') return actual === 'off' || actual === 'changed';
+  if (key === 'canvas' && expected === 'on') return actual === 'on' || actual === 'changed';
+  if (typeof actual === 'boolean') return expected === (actual ? 'on' : 'off');
+  if (key === 'lang') return actual.toLowerCase() === expected.toLowerCase();
+  // 系统和 Chromium 对少数时区使用不同的 IANA 别名。两边都规范化后再核对。
+  if (key === 'tz') {
+    const canonical = zone => read(() => Intl.DateTimeFormat('en', {timeZone:zone}).resolvedOptions().timeZone);
+    const wanted = canonical(expected);
+    return wanted !== null && canonical(actual) === wanted;
+  }
+  if (key === 'dpr') {
+    // 缩放后内核可能返回略有误差的浮点数。只容忍表示误差，不做一位小数取整。
+    const value = Number(expected);
+    return Number.isFinite(value) && value > 0 && Math.abs(actual - value) < 0.000001;
+  }
+  // UA 中的空格、大小写和标点均有意义，按解码后的完整字符串比较。
+  return actual === expected;
+}
+
+function compare(values, params) {
+  let count = 0;
+  let differences = 0;
+  let unknown = 0;
+  for (const [key, field] of Object.entries(fields)) {
+    const row = byId(field.id ?? key).parentElement;
+    let detail = row.querySelector('.comparison');
+    const expected = params.get(key);
+    if (expected === null) {
+      // 切换片段时清理上一轮的标记，未指定的项目只显示实测值。
+      detail?.remove();
+      row.classList.remove('mismatch');
+      continue;
+    }
+    count++;
+    const actual = values[key];
+    const same = matches(key, actual, expected);
+    // 延续原计数规则：每个指定键只算一次，无法确认也计入需核对的差异。
+    // 单独注明其中有多少项仍未验证，避免把它们理解为已证实的设置错误。
+    if (!same) differences++;
+    if (actual == null) unknown++;
+    row.classList.toggle('mismatch', !same);
+    if (!detail) {
+      detail = document.createElement('dd');
+      detail.classList.add('comparison');
+      row.append(detail);
+    }
+    let target = expected || '（空值）';
+    if (key === 'audioRate' && ['44100','48000'].includes(expected)) target += ' Hz';
+    if (expected === 'on' || expected === 'off' || (key === 'canvas' && expected === 'guarded')) {
+      const description = field[expected] ??
+        (typeof actual === 'boolean' ? (expected === 'off' ? '不可用' : '可用') : null);
+      if (description) target = description + '（' + expected + '）';
+    }
+    const verdict = same ? '一致' : actual == null ? '未验证' : '差异';
+    const text = verdict + ' · 期望' + (field.label ?? '') + ' ' + target;
+    if (detail.textContent !== text) detail.textContent = text;
+  }
+  show('checkedCount', count);
+  show('diffCount', differences);
+  byId('diffCount').classList.toggle('mismatch', differences > 0);
+  const note = !count ? '未指定期望值' : differences ? '请查看标注项' : '全部一致';
+  show('summaryNote', unknown ? note + '（含 ' + unknown + ' 项未验证）' : note);
+}
+
+// 只在检测页创建自己的离线音频图。左右声道同时渲染，保证两次测量共享
+// 同一段 440 Hz 信号和同一条时间轴，差值不会混入两次启动的相位误差。
+async function renderExperiment(db) {
+  const frames = 48000;
+  const graph = new OfflineAudioContext(2, frames, frames);
+  const tone = graph.createOscillator();
+  tone.frequency.value = 440;
+  const volume = graph.createGain();
+  volume.gain.value = 0.25;
+  const stereo = graph.createChannelMerger(2);
+  tone.connect(volume);
+  volume.connect(stereo, 0, 0);
+  volume.connect(stereo, 0, 1);
+
+  // 均匀分布在 [-1,1] 的噪声 RMS 为 1/√3，按目标电平换算为峰值。
+  // 固定缓冲区大小，不根据模拟内存分配资源，也不访问用户的音频设备。
+  const noise = graph.createBufferSource();
+  const buffer = graph.createBuffer(1, frames, frames);
+  const samples = buffer.getChannelData(0);
+  const peak = Math.sqrt(3) * 10 ** (db / 20);
+  for (let i = 0; i < frames; i++) samples[i] = (Math.random() * 2 - 1) * peak;
+  noise.buffer = buffer;
+  noise.connect(stereo, 0, 1);
+  stereo.connect(graph.destination);
+  tone.start();
+  noise.start();
+  const output = await graph.startRendering();
+  const clean = output.getChannelData(0), mix = output.getChannelData(1);
+  let signal = 0, diff = 0;
+  for (let i = 0; i < frames; i++) {
+    signal += clean[i] ** 2;
+    diff += (mix[i] - clean[i]) ** 2;
+  }
+  if (!(signal > 0 && diff > 0 && Number.isFinite(signal + diff))) throw Error();
+  // 图中截取开头 300 帧。指标来自完整的一秒音频，绝不直接显示目标值作为实测值。
+  const points = (value, limit) => Array.from({length:300}, (_,i) =>
+    i + ',' + (36 - 31 * value(i) / limit).toFixed(2)).join(' ');
+  return { level:10 * Math.log10(diff / frames), snr:10 * Math.log10(signal / diff),
+    labClean:points(i => clean[i], .28), labMix:points(i => mix[i], .28),
+    labDiff:points(i => mix[i] - clean[i], peak) };
+}
+
+let experimentRun = 0;
+async function showExperiment() {
+  const run = ++experimentRun;
+  const panel = byId('experiment');
+  panel.hidden = true;
+  if (location.protocol !== 'file:') return;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const one = key => params.getAll(key).length === 1 ? params.get(key) : '';
+  const gpu = one('labGPU'), memory = one('labGiB'), noise = one('labNoise');
+  if (!['labGPU','labGiB','labNoise'].some(key => params.has(key))) return;
+  panel.hidden = false;
+  byId('labPlots').hidden = true;
+  const field = (key,value) => {
+    show(key, value);
+    byId(key).parentElement.hidden = !value;
+  };
+  field('labLevel','');
+  field('labSNR','');
+  field('labGPU',gpu);
+  field('labGiB',memory && memory + ' GiB');
+  field('labTarget',noise && noise + ' dBFS');
+  // 片段可被手动修改。每项都按与管理器相同的白名单验证，拒绝重复值。
+  if ((params.has('labGPU') && (!gpu.trim() || [...gpu].length > 80 || /[\p{Cc}\p{Cf}]/u.test(gpu))) ||
+      (params.has('labGiB') && (!/^\d{1,4}(\.\d{1,2})?$/.test(memory) || +memory < .25 || +memory > 1024)) ||
+      (params.has('labNoise') && !['-72','-54','-36'].includes(noise))) {
+    for (const key of ['labGPU','labGiB','labTarget']) field(key,'');
+    return show('labStatus','实验参数无效或重复，请在管理器中重新设置。');
+  }
+  if (!noise) return show('labStatus','');
+  if (typeof OfflineAudioContext !== 'function') {
+    return show('labStatus','离线音频接口不可用，未运行加噪实验。');
+  }
+  show('labStatus','正在渲染测试音…');
+  try {
+    const result = await renderExperiment(Number(noise));
+    // 重测、更换片段或离开页面时，丢弃旧任务迟到的结果。
+    if (run !== experimentRun) return;
+    field('labLevel',result.level.toFixed(1) + ' dBFS');
+    field('labSNR',result.snr.toFixed(1) + ' dB');
+    for (const id of ['labClean','labMix','labDiff']) byId(id).setAttribute('points',result[id]);
+    byId('labPlots').hidden = false;
+    show('labStatus','离线渲染完成 · 440 Hz 正弦波 · 48 kHz · 1 秒 · 未播放');
+  } catch {
+    if (run === experimentRun) show('labStatus','离线渲染失败，无法计算噪声电平。');
+  }
+}
+
+// 页面打开和手动刷新时取一组硬件快照，确保 Worker 始终对照同一轮主页面读数。
+// 变更尺寸、缩放或主题时只更新环境数据，避免反复创建图形、音频和 Worker 资源。
+let capabilities;
+function update() {
+  // 只解析 # 后的片段。URLSearchParams 已解码一次，不能再手动解码 UA。
+  const params = new URLSearchParams(location.hash.slice(1));
+  const rates = params.getAll('audioRate');
+  const {results, realtime} = capabilities;
+  if (rates.length === 1 && ['44100','48000'].includes(rates[0])) {
+    // 包括失败的 null 结果也要缓存，防止窗口变化触发连续重试。
+    if (!('audioRate' in results)) results.audioRate = measureRate(realtime);
+  } else {
+    delete results.audioRate;
+    show('audioRate', rates.length ? '未测量 · 参数无效或重复' : '未请求');
+  }
+  compare({...results, ...readEnvironment()}, params);
+}
+function refresh() {
+  capabilities = checkCapabilities();
+  const main = hardwareSnapshot(navigator);
+  show('cpu', hardwareText('cpu', main.cpu));
+  show('memory', hardwareText('memory', main.memory));
+  // CPU 比较数值是否超过上限，未提供并发数不能当成 0。内存只比较接口暴露，
+  // 具体容量仅供查看和 Worker 对照，不用它推断物理内存。
+  capabilities.results.cpu = main.cpu === false ? null : main.cpu;
+  capabilities.results.memory = exposed(main.memory);
+  update();
+  showExperiment();
+  checkWorker(main);
+}
+
+byId('refresh').addEventListener('click', refresh);
+window.addEventListener('hashchange', () => { update(); showExperiment(); });
+window.addEventListener('resize', update);
+window.addEventListener('pagehide', () => { ++experimentRun; cancelWorker?.(); });
+window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
+darkMode?.addEventListener?.('change', update);
+lightMode?.addEventListener?.('change', update);
+refresh();
+</script>
+</body>
+</html>

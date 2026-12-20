@@ -1,0 +1,23 @@
+# macOS arm64 本地开发版。完整编译 Gecko 和 SpiderMonkey，不取预编译浏览器。
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/../obj
+ac_add_options --enable-application=browser
+ac_add_options --with-branding=browser/branding/unofficial
+ac_add_options --disable-bootstrap
+ac_add_options --disable-debug
+ac_add_options --disable-debug-symbols
+ac_add_options --disable-optimize
+ac_add_options --disable-tests
+ac_add_options --disable-updater
+ac_add_options --disable-warnings-as-errors
+ac_add_options --disable-crashreporter
+ac_add_options --disable-default-browser-agent
+ac_add_options --disable-eme
+ac_add_options --with-wasi-sysroot="$ISLET_WASI_SYSROOT"
+# 使用与系统动态库同版本的 SDK 头文件，避免 Homebrew libc++ 截断
+# Xcode 的 <float.h> 分段包含，导致缺失 FLT_MAX 和 DBL_DIG。
+export CXXFLAGS="-nostdinc++ -isystem $SDKROOT/usr/include/c++/v1"
+export HOST_CXXFLAGS="$CXXFLAGS"
+export BINDGEN_CFLAGS="$CXXFLAGS"
+# llvm-strip 22 处理 Xcode 27 的 Mach-O 时可能破坏 __LINKEDIT 的 8 字节对齐。
+# 打包改用 Xcode 自带的 strip，继续执行上游布局校验。
+export STRIP="$(xcrun -f strip)"

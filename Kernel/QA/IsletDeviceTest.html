@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src http://127.0.0.1:*; frame-src 'self' file:; base-uri 'none'">
+<title>IsletGecko · 本机内核验收</title>
+<pre id="result">运行中</pre>
+<script>
+'use strict';
+// 只读取真实 API。文件没有预期设备参数、白噪声生成器、原型覆盖或外部脚本。
+// 同样的文件还会在未启用测试的目录和 HTTP 下运行，用来发现配置越界。
+async function probe() {
+  const renderers = ['webgl','webgl2'].map(type => {
+    const context = document.createElement('canvas').getContext(type);
+    if (!context) return null;
+    const renderer = context.getParameter(context.RENDERER);
+    return renderer.startsWith('Islet QA / ') ? renderer : 'default';
+  });
+  // 静音图直接渲染，非零输出只能来自网页之外。第二个图用常量信号验证
+  // 噪声是叠加的，原来的输入没有被替换，且读取同一缓冲区不会二次加噪。
+  async function measure(offset, length) {
+    const ctx = new OfflineAudioContext(2, length, 48000);
+    if (offset) {
+      const source = ctx.createConstantSource();
+      source.offset.value = offset;
+      source.connect(ctx.destination);
+      source.start();
+    }
+    const completed = new Promise(resolve => { ctx.oncomplete = e => resolve(e.renderedBuffer); });
+    const buffer = await ctx.startRendering();
+    const same = buffer === await completed;
+    const channels = [];
+    for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+      const data = buffer.getChannelData(ch);
+      const copy = new Float32Array(data.length);
+      buffer.copyFromChannel(copy, ch);
+      if (!same || copy.some((v,i) => v !== data[i])) throw Error('不一致的离线数据');
+      let energy = 0;
+      for (const v of data) energy += (v - offset) ** 2;
+      if (!Number.isFinite(energy)) throw Error('无效采样');
+      channels.push(energy ? +(10 * Math.log10(energy / length)).toFixed(2) : null);
+    }
+    return channels;
+  }
+  return {renderers, memory:'deviceMemory' in navigator ? navigator.deviceMemory : null,
+          silent:await measure(0,48000), signal:await measure(0.25,48000)};
+}
+
+async function run() {
+  const url = new URL(location.href);
+  // 管理器直接读取当前 QA 进程的标准输出，既不启动本地 HTTP 服务，
+  // 也不用在命令行传递硬件值。原命令行套件仍可使用回环回执。
+  const local = url.protocol === 'file:' && /^#islet-[a-f0-9-]{36}$/i.test(url.hash);
+  const sink = local ? null : new URL(url.hash.slice(1));
+  if (!local && (sink.protocol !== 'http:' || sink.hostname !== '127.0.0.1')) return;
+  const report = async data => {
+    document.querySelector('#result').textContent = JSON.stringify(data,null,2);
+    if (local) {
+      // 仅输出 ASCII，避免终端编码影响中文型号。每个会话的随机标记各不相同。
+      dump('\n' + url.hash + ' ' + encodeURIComponent(JSON.stringify(data)) + '\n');
+      return;
+    }
+    await fetch(sink, {method:'POST',mode:'no-cors',credentials:'omit',body:JSON.stringify(data)});
+  };
+  try {
+    const values = await probe();
+    await report({frame:top !== self,values});
+    if (top === self && location.protocol === 'file:') {
+      // 子框架装入同一地址，原生实现必须拒绝把顶层权限传播给它。
+      const child = document.createElement('iframe');
+      child.src = location.href;
+      document.body.append(child);
+    }
+  } catch(e) {
+    await report({error:e.name});
+  }
+}
+run();
+</script>

@@ -1,0 +1,71 @@
+#!/bin/bash
+# 在当前 Mac 构建离线可运行的应用，不全局安装工具或写入 /Applications。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $(uname -sm) == "Darwin arm64" ]] || { echo "需要 Apple Silicon Mac"; exit 1; }
+mkdir -p .build/deps dist
+# 编译中间产物放入临时目录。Documents 启用云同步时会生成重名 .o，不能通配链接整个工作区。
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/obj"
+export MACOSX_DEPLOYMENT_TARGET=14.0
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/ModuleCache" SWIFT_MODULECACHE_PATH="$PWD/.build/ModuleCache"
+dep=.build/deps
+version=v1.19.35
+download() {
+  local url=$1 digest=$2 dest=$3
+  if [[ ! -f "$dest" ]] || ! echo "$digest  $dest" | shasum -a 256 -c - >/dev/null 2>&1; then
+    curl -fLsS --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 300 "$url" -o "$dest.part"
+    echo "$digest  $dest.part" | shasum -a 256 -c -
+    mv "$dest.part" "$dest"
+  fi
+}
+download "https://github.com/MetaCubeX/mihomo/releases/download/$version/mihomo-darwin-arm64-$version.gz" \
+  82964a173f0c8741e22cf361dd9b78da1e8840c02ec0a1af6b5aa849a684aed7 "$dep/core.gz"
+download https://pyyaml.org/download/libyaml/yaml-0.2.5.tar.gz \
+  c642ae9b75fee120b2d96c712538bd2cf283228d2337df2cf2988e3c02678ef4 "$dep/yaml-0.2.5.tar.gz"
+gzip -dc "$dep/core.gz" > "$dep/mihomo.tmp"
+chmod 755 "$dep/mihomo.tmp"
+mv "$dep/mihomo.tmp" "$dep/mihomo"
+yaml="$tmp/yaml-0.2.5"
+tar -xzf "$dep/yaml-0.2.5.tar.gz" -C "$tmp"
+# 从校验过的源码静态链接，避免依赖本机 Homebrew 路径，或把其他系统的部署版本带入应用。
+for file in "$yaml"/src/*.c; do
+  obj="$tmp/obj/$(basename "$file" .c).o"
+  if [[ ! -f "$obj" || "$file" -nt "$obj" ]]; then
+    xcrun clang -O2 -I"$yaml/include" -DYAML_VERSION_MAJOR=0 -DYAML_VERSION_MINOR=2 \
+      -DYAML_VERSION_PATCH=5 -DYAML_VERSION_STRING='"0.2.5"' -c "$file" -o "$obj"
+  fi
+done
+xcrun clang -Wall -Wextra -O2 -I"$yaml/include" -c Sources/Core/Ports.c -o "$tmp/obj/Ports.o"
+[[ ${1:-} != core ]] || exit 0
+common=(Sources/Core/Clash.swift Sources/App/{Fingerprint,Firefox,ProxyRegion,KernelQA,Management}.swift -swift-version 5 -parse-as-library -import-objc-header Sources/Core/IsletCore.h
+        "$tmp"/obj/*.o -I"$yaml/include" -framework Security -framework AppKit)
+if [[ ${1:-} == render ]]; then
+  xcrun swiftc -D ISLET_RENDER "${common[@]}" Sources/App/{Model,Runtime,Subscription,Views,ManagementViews,Editor}.swift Tests/Render.swift -o "$tmp/Render"
+  "$tmp/Render"
+  exit 0
+fi
+if [[ ${1:-} == test ]]; then
+  xcrun swiftc -D ISLET_TESTS "${common[@]}" Sources/App/{Model,Runtime,Subscription}.swift Tests/{Tests,FingerprintTests,ProxyRegionTests,FirefoxTests,ManagementTests}.swift -o .build/Tests
+  .build/Tests
+  exit 0
+fi
+app="$tmp/Islet.app/Contents"
+mkdir -p "$app/"{MacOS,Resources,Helpers}
+xcrun swiftc "${common[@]}" -O Sources/App/{Model,Runtime,Subscription,Views,ManagementViews,Editor,Main}.swift -o "$tmp/Islet"
+install -m755 "$tmp/Islet" "$app/MacOS/Islet"
+install -m755 "$dep/mihomo" "$app/Helpers/mihomo"
+cp Resources/Info.plist "$app/"
+cp Resources/Islet.svg Resources/inspect.html Kernel/QA/IsletDeviceTest.html licenses/{LibYAML-MIT,Mihomo-GPL-3.0}.txt "$app/Resources/"
+xcrun swift scripts/Icon.swift "$tmp/Islet.iconset"
+iconutil -c icns "$tmp/Islet.iconset" -o "$app/Resources/Islet.icns"
+codesign --force --sign - "$app/Helpers/mihomo"
+# 在本地临时目录签名，防止云盘的 FinderInfo 元数据破坏 codesign。
+codesign --force --sign - "$tmp/Islet.app"
+codesign --verify --deep --strict "$tmp/Islet.app"
+ditto --norsrc "$tmp/Islet.app" "dist/Islet.app"
+codesign --verify --deep "dist/Islet.app"
+ditto -c -k --norsrc --keepParent "$tmp/Islet.app" "dist/Islet-macOS-arm64.zip"
+"$app/Helpers/mihomo" -v
+echo "已生成 $PWD/dist/Islet.app"

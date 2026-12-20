@@ -1,0 +1,648 @@
+import SwiftUI
+
+// NSColor 的动态提供器跟随窗口外观切换。主按钮用固定的深海色，
+// 浅底文字与暗底文字则单独取色，避免暗色模式下白字落在浅青色上。
+extension Color {
+    static func rgb(_ value:Int) -> NSColor {
+        NSColor(srgbRed:CGFloat(value >> 16)/255,green:CGFloat((value >> 8)&255)/255,
+                blue:CGFloat(value&255)/255,alpha:1)
+    }
+    static func adaptive(_ day:Int, _ night:Int) -> Color {
+        Color(nsColor:NSColor(name:nil) { appearance in
+            rgb(appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? night : day)
+        })
+    }
+    static let ink = adaptive(0x172537,0xEFF5F8)
+    static let secondaryInk = adaptive(0x526377,0xB2C0CF)
+    static let pane = adaptive(0xF2F6FA,0x171C23)
+    static let surface = adaptive(0xFFFFFF,0x212832)
+    static let sea = adaptive(0x006F78,0x68E4DC)
+    static let action = Color(nsColor:rgb(0x00757D))
+    static let hairline = adaptive(0xDFE6ED,0x37424F)
+    // 使用不透明底色，避免彩色背景透过按钮造成同一操作在不同主题下有色差。
+    static let secondaryFill = adaptive(0xE8F2F3,0x273942)
+    static let stopFill = adaptive(0xF8ECEE,0x352F39)
+    static let danger = adaptive(0xB33142,0xFF9E9E)
+    static let online = adaptive(0x06734B,0x62E0AE)
+}
+
+// 在行或按钮内部维护悬停状态。鼠标移动时无须重算整张表格的筛选结果。
+private struct HoverFill: ViewModifier {
+    @State private var hovered = false
+    func body(content: Content) -> some View {
+        content.background(hovered ? Color.sea.opacity(0.065) : .clear,in:RoundedRectangle(cornerRadius:9))
+            .onHover { hovered = $0 }
+    }
+}
+
+struct ActionStyle: ButtonStyle {
+    var primary = true
+    var danger = false
+    @Environment(\.isEnabled) var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        let color: Color = danger ? .danger : .sea
+        return configuration.label.font(.system(size:13,weight:.semibold))
+            .foregroundStyle(primary ? .white : color)
+            .padding(.horizontal,13).frame(height:primary ? 34 : 32)
+            .background(primary ? Color.action : (danger ? Color.stopFill : Color.secondaryFill), in:RoundedRectangle(cornerRadius:9))
+            .modifier(HoverFill())
+            .opacity(enabled ? (configuration.isPressed ? 0.68 : 1) : 0.4)
+            .contentShape(Rectangle())
+    }
+}
+
+struct Mark: View {
+    // 独立的渲染程序没有资源包，显式取工程原稿，正式应用仅信任包内资源。
+    private static let logo:NSImage = {
+        #if ISLET_RENDER
+        return NSImage(contentsOfFile:"Resources/Islet.svg")!
+        #else
+        return Bundle.main.url(forResource:"Islet",withExtension:"svg").flatMap(NSImage.init(contentsOf:)) ?? NSApp.applicationIconImage
+        #endif
+    }()
+    var body:some View {
+        Image(nsImage:Self.logo).resizable().frame(width:40,height:40).accessibilityHidden(true)
+    }
+}
+
+// 主题只描述工作区的三个表面与环境图案。按钮、状态、焦点仍由上面的语义色负责，
+// 防止选了另一种侧栏颜色后，原本熟悉的操作突然出现另一种强调色。
+enum WorkspaceTheme: String, CaseIterable {
+    case system, white, graphite, blue, sage, iris, sand
+    var name:String {
+        switch self {
+        case .system: "跟随系统"
+        case .white: "瓷白"
+        case .graphite: "石墨"
+        case .blue: "雾蓝"
+        case .sage: "松绿"
+        case .iris: "藤紫"
+        case .sand: "砂金"
+        }
+    }
+    var scheme:ColorScheme? {
+        switch self {
+        case .system: nil
+        case .graphite: .dark
+        default: .light
+        }
+    }
+    // 仅跟随系统时需要从当前窗口解析明暗。彩色工作区均以浅色控件为基准。
+    func resolved(_ scheme:ColorScheme) -> WorkspaceTheme {
+        self == .system ? (scheme == .dark ? .graphite : .white) : self
+    }
+    private var values:(rail:Int, canvas:Int, heading:Int, motif:Int) {
+        switch self {
+        case .system,.white: (0xF1F3F6,0xFAFBFC,0xF4F6F8,0x536783)
+        case .graphite: (0x161B23,0x1A2029,0x1B212B,0xADC2D9)
+        case .blue: (0xDFEAF8,0xF2F6FC,0xEBF2FA,0x416896)
+        case .sage: (0xDDEDE6,0xF1F7F4,0xEBF4EF,0x396B60)
+        case .iris: (0xEAE5F5,0xF7F5FB,0xF1EFF9,0x6B5C91)
+        case .sand: (0xF1E7D9,0xFAF7F2,0xF6F1E9,0x896747)
+        }
+    }
+    var rail:Color { Color(nsColor:Color.rgb(values.rail)) }
+    var canvas:Color { Color(nsColor:Color.rgb(values.canvas)) }
+    var heading:Color { Color(nsColor:Color.rgb(values.heading)) }
+    var motif:Color { Color(nsColor:Color.rgb(values.motif)) }
+}
+
+// 以两行几何块区分环境。UUID 同时决定每一块的角度，分组、排序或更名均不影响图案。
+// 四块沿用同一颜色的不同明度，避免图案看起来像另一组操作按钮。
+private struct ProfileBadge:View {
+    let id:UUID
+    let ink:Color
+    var body:some View {
+        Canvas { context, _ in
+            let seed = id.uuid.0
+            for i in 0..<4 {
+                let corner = Int((seed >> (2*i)) & 3)
+                let x = CGFloat(i % 2)*11+5
+                let y = CGFloat(i / 2)*11+5
+                let box = CGRect(x:x,y:y,width:10,height:10)
+                var piece = Path()
+                if corner == 0 {
+                    piece.addEllipse(in:box)
+                } else {
+                    piece.move(to:CGPoint(x:x,y:y))
+                    piece.addLine(to:CGPoint(x:x+10,y:y))
+                    piece.addLine(to:CGPoint(x:x+10,y:y+10))
+                    piece.closeSubpath()
+                    piece = piece.applying(CGAffineTransform(translationX:box.midX,y:box.midY)
+                        .rotated(by:CGFloat(corner+i) * .pi/2).translatedBy(x:-box.midX,y:-box.midY))
+                }
+                context.fill(piece,with:.color(ink.opacity([1,0.57,0.72,0.92][i])))
+            }
+        }.frame(width:31,height:31).background(ink.opacity(0.09),in:RoundedRectangle(cornerRadius:8))
+            .accessibilityHidden(true)
+    }
+}
+
+enum Page: String, CaseIterable {
+    case profiles = "浏览器环境", proxies = "代理池", addons = "扩展中心", windows = "窗口同步", about = "本机设置"
+    var icon: String {
+        switch self {
+        case .profiles: "square.grid.2x2"
+        case .proxies: "point.3.connected.trianglepath.dotted"
+        case .addons: "puzzlepiece.extension"
+        case .windows: "macwindow.on.rectangle"
+        case .about: "slider.horizontal.3"
+        }
+    }
+}
+struct RootView: View {
+    @ObservedObject var store: Store
+    // 外观偏好只保存在本机应用设置，不写入环境库，也不影响网页报告的浏览器配色。
+    @AppStorage("workspaceTheme") private var appearance = WorkspaceTheme.system
+    @Environment(\.colorScheme) private var systemScheme
+    private var theme:WorkspaceTheme { appearance.resolved(systemScheme) }
+    @State private var page = Page.profiles
+    @State private var search = ""
+    @State private var group:String?
+    @State private var selection = Set<UUID>()
+    @State private var collapsed = false
+    @FocusState private var searching:Bool
+    @State private var filtering = 0
+    @State private var editing: Profile?
+    @State private var editorTab = 0
+    @State private var batching = false
+    @State private var importing = false
+    @State private var deleteProfile: Profile?
+    @State private var deleteNode: SavedNode?
+
+    init(store:Store, page:Page = .profiles) {
+        self.store = store
+        _page = State(initialValue:page)
+    }
+
+    var body: some View {
+        HStack(spacing:0) {
+            if !collapsed {
+                sidebar.frame(width:208).background(theme.rail)
+                Color.hairline.frame(width:1)
+            }
+            VStack(alignment:.leading,spacing:20) {
+                header
+                if let text = store.notice { notice(text) }
+                switch page {
+                case .profiles: profiles
+                case .proxies: proxies
+                case .addons: ExtensionCenter(store:store)
+                case .windows: WindowPanel(store:store)
+                case .about: about
+                }
+            }.padding(.horizontal,26).padding(.top,41).padding(.bottom,26)
+                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                .background(theme.canvas)
+        }
+        .foregroundStyle(Color.ink).tint(Color.sea)
+        .frame(minWidth:1000,minHeight:620)
+        // 使用 AppKit 的应用级外观，让窗口标题栏、菜单和新打开的 Sheet 同步。
+        // 选择跟随系统时交回给 macOS，不改变电脑的全局外观。
+        .onChange(of:appearance,initial:true) { _,choice in
+            #if ISLET_RENDER
+            // 测试宿主为系统模式提供独立的深浅样例。
+            if choice == .system { return }
+            #endif
+            NSApp.appearance = choice.scheme.map { NSAppearance(named:$0 == .dark ? .darkAqua : .aqua)! }
+        }
+        .sheet(item:$editing,onDismiss:{ editorTab = 0 }) { p in
+            EditProfile(store:store,profile:p,section:editorTab)
+        }
+        .sheet(isPresented:$batching) { BatchEditor(store:store,selected:selection) }
+        .sheet(isPresented:$importing) { ImportView(store:store) }
+        .alert("未完成操作",isPresented:Binding(get:{ store.error != nil },set:{ if !$0 { store.error = nil } })) {
+            Button("知道了") { store.error = nil }
+        } message: { Text(store.error ?? "") }
+        .alert("移除这个环境？",isPresented:Binding(get:{ deleteProfile != nil },set:{ if !$0 { deleteProfile = nil } }),
+               presenting:deleteProfile) { item in
+            Button("取消",role:.cancel) {}
+            Button("移到废纸篓",role:.destructive) { do { try store.remove(item) } catch { store.error = error.localizedDescription } }
+        } message: { item in Text("「\(item.name)」的浏览器目录（含 Cookie 和历史记录）将移到废纸篓。") }
+        .alert("删除代理节点？",isPresented:Binding(get:{ deleteNode != nil },set:{ if !$0 { deleteNode = nil } }),
+               presenting:deleteNode) { item in
+            Button("取消",role:.cancel) {}
+            Button("删除",role:.destructive) { do { try store.removeNode(item.id) } catch { store.error = error.localizedDescription } }
+        } message: { item in Text("确定从本机移除「\(item.name)」？") }
+        .onChange(of:page) { _,_ in search = ""; filtering = 0; store.notice = nil; selection.removeAll() }
+        .onChange(of:group) { _,_ in search = ""; filtering = 0; selection.removeAll() }
+        .onChange(of:store.library.profiles.map(\.group)) { _,keys in
+            if let group, !keys.contains(group) { self.group = nil }
+        }
+    }
+    // nil 表示整个资料库，空字符串单独表示未分组，避免与用户创建的同名分组混淆。
+    private var groups:[String:[Profile]] { Dictionary(grouping:store.library.profiles,by:\.group) }
+
+    private var sidebar: some View {
+        VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:10) {
+                Mark()
+                VStack(alignment:.leading,spacing:1) {
+                    Text("Islet").font(.system(size:21,weight:.bold)).tracking(-0.7)
+                    Text("屿境浏览器").font(.system(size:11)).foregroundStyle(Color.secondaryInk)
+                }
+            }.padding(.leading,11).padding(.bottom,29)
+            sideTitle("工作空间")
+            ForEach(Page.allCases,id:\.self) { item in
+                let count = item == .profiles ? store.library.profiles.count : item == .proxies ? store.library.nodes.count : nil
+                sideButton(item.rawValue, item.icon, count, page == item && group == nil) {
+                    page = item
+                    group = nil
+                }
+            }
+            Divider().padding(.horizontal,10).padding(.vertical,18)
+            sideTitle("环境分组")
+            let folders = groups
+            ScrollView {
+                LazyVStack(spacing:1) {
+                    ForEach(folders.keys.sorted(),id:\.self) { key in
+                        sideButton(key.isEmpty ? "未分组" : key,"folder",folders[key]?.count,group == key) {
+                            page = .profiles
+                            group = key
+                        }
+                    }
+                }
+            }
+            Divider().padding(.horizontal,10).padding(.bottom,16)
+            HStack(spacing:9) {
+                Image(systemName:"internaldrive").font(.system(size:18)).foregroundStyle(Color.secondaryInk)
+                VStack(alignment:.leading,spacing:4) {
+                    Text("本机存储").fontWeight(.medium)
+                    HStack(spacing:5) {
+                        Circle().fill(store.ready ? Color.online : .orange).frame(width:6,height:6)
+                        Text(store.ready ? "Mihomo 已就绪" : "未找到 Mihomo")
+                            .font(.system(size:11)).foregroundStyle(Color.secondaryInk)
+                    }
+                }
+                Spacer(minLength:0)
+                Menu {
+                    Picker("工作区外观",selection:$appearance) {
+                        ForEach(WorkspaceTheme.allCases,id:\.self) { item in
+                            Text(item.name).tag(item)
+                        }
+                    }.pickerStyle(.inline)
+                } label: {
+                    Image(systemName:"circle.lefthalf.filled").font(.system(size:16)).frame(width:30,height:30)
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("工作区外观").help("工作区外观 · " + appearance.name)
+            }.padding(.leading,12).help("Mihomo v1.19.35 · Apple Silicon")
+        }.padding(.horizontal,13).padding(.top,44).padding(.bottom,22)
+    }
+    private func sideTitle(_ title:String) -> some View {
+        Text(title).font(.system(size:12,weight:.medium)).foregroundStyle(Color.secondaryInk)
+            .padding(.leading,12).padding(.bottom,7)
+    }
+    private func sideButton(_ title:String,_ icon:String,_ count:Int?,_ selected:Bool,
+                            action:@escaping () -> Void) -> some View {
+        Button(action:action) {
+            HStack(spacing:10) {
+                Image(systemName:icon).symbolVariant(selected ? .fill : .none).font(.system(size:15))
+                    .frame(width:19).foregroundStyle(selected ? Color.sea : Color.secondaryInk)
+                Text(title).font(.system(size:14,weight:selected ? .semibold : .regular)).lineLimit(1)
+                Spacer(minLength:0)
+                if let count {
+                    Text(String(count)).font(.system(size:12,weight:.medium)).monospacedDigit()
+                        .foregroundStyle(selected ? Color.sea : Color.secondaryInk)
+                }
+            }.padding(.horizontal,12).frame(height:38)
+                .foregroundStyle(selected ? Color.sea : Color.ink)
+                .background(selected ? Color.surface : .clear,in:RoundedRectangle(cornerRadius:10))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).modifier(HoverFill()).help(title).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+    private var header: some View {
+        HStack {
+            Button { collapsed.toggle() } label: {
+                Image(systemName:"sidebar.left").font(.system(size:17)).frame(width:28,height:30)
+            }.buttonStyle(.plain).foregroundStyle(Color.secondaryInk)
+                .keyboardShortcut("s",modifiers:[.command,.control])
+                .help("切换侧栏").accessibilityLabel("切换侧栏")
+            VStack(alignment:.leading,spacing:5) {
+                Text(group.map { $0.isEmpty ? "未分组" : $0 } ?? page.rawValue)
+                    .font(.system(size:23,weight:.bold)).lineLimit(1)
+                if page != .profiles {
+                    Text(page == .addons ? "跨环境查看本地清单，按环境打开官方商店与扩展管理页。" :
+                    page == .windows ? "让其他环境跟随主窗口尺寸，不转发键盘、鼠标或网页操作。" :
+                    (page == .proxies ? "导入 Clash 节点，然后为每个环境单独选择出口。" : "检查浏览器、代理内核与本机数据位置。"))
+                    .foregroundStyle(Color.secondaryInk)
+                }
+            }
+            Spacer()
+            if page == .profiles {
+                Button { batching = true } label: {
+                    Label(selection.isEmpty ? "批量管理" : "修改所选 (\(selection.count))",systemImage:"square.stack")
+                }.buttonStyle(ActionStyle(primary:false)).fixedSize()
+                Button { editing = Profile(group:group ?? "") } label: { Label("新建环境",systemImage:"plus") }.buttonStyle(ActionStyle()).fixedSize().keyboardShortcut("n")
+            } else if page == .proxies {
+                Button { importing = true } label: { Label("导入代理",systemImage:"square.and.arrow.down") }.buttonStyle(ActionStyle())
+            }
+        }
+    }
+    private func notice(_ text: String) -> some View {
+        HStack {
+            Label(text,systemImage:"checkmark.circle.fill")
+            Spacer()
+            Button { store.notice = nil } label: { Image(systemName:"xmark") }.buttonStyle(.plain).accessibilityLabel("关闭提示")
+        }.foregroundStyle(Color.sea).padding(12).background(Color.sea.opacity(0.08),in:RoundedRectangle(cornerRadius:9))
+    }
+    private var searchBar: some View {
+        HStack {
+            Button { searching = true } label: {
+                Image(systemName:"magnifyingglass").foregroundStyle(Color.secondaryInk)
+            }.buttonStyle(.plain).keyboardShortcut("f").accessibilityLabel("搜索")
+            TextField(page == .profiles ? "搜索环境、分组或代理" : "搜索名称、协议或服务器",text:$search).textFieldStyle(.plain).focused($searching)
+            if !search.isEmpty {
+                Button { search = "" } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain).accessibilityLabel("清除搜索")
+            }
+        }.padding(.horizontal,12).frame(width:257,height:34)
+            .background(Color.surface,in:RoundedRectangle(cornerRadius:9))
+            .overlay(RoundedRectangle(cornerRadius:9).stroke(searching ? Color.sea : Color.hairline))
+    }
+    // 先按组和搜索过滤，再从同一份结果计算三个计数，避免筛选后数字与行数对不上。
+    private var scoped:[Profile] {
+        let names = Dictionary(store.library.nodes.map { ($0.id,$0.name) },uniquingKeysWith:{ first,_ in first })
+        return store.library.profiles.filter { p in
+            guard group == nil || group == p.group else { return false }
+            return search.isEmpty || [p.name,p.group,p.browser.rawValue,p.proxy.flatMap { names[$0] } ?? "系统网络"]
+                .contains { $0.localizedCaseInsensitiveContains(search) }
+        }
+    }
+    private func statusFilter(_ counts:[Int]) -> some View {
+        HStack(spacing:2) {
+            ForEach(0..<3,id:\.self) { i in
+                Button { filtering = i } label: {
+                    HStack(spacing:6) {
+                        Text(["全部","运行中","未启动"][i])
+                        Text(String(counts[i])).monospacedDigit()
+                    }.font(.system(size:13,weight:filtering == i ? .semibold : .regular))
+                        .frame(height:29).padding(.horizontal,12)
+                        .foregroundStyle(filtering == i ? Color.sea : Color.secondaryInk)
+                        .background(filtering == i ? Color.surface : .clear,in:RoundedRectangle(cornerRadius:7))
+                        .shadow(color:filtering == i ? .black.opacity(0.07) : .clear,radius:2,y:1)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).modifier(HoverFill()).accessibilityAddTraits(filtering == i ? .isSelected : [])
+            }
+        }.padding(3).background(Color.pane,in:RoundedRectangle(cornerRadius:10))
+    }
+    private var profiles: some View {
+        let results = scoped
+        let active = results.filter { store.states[$0.id] != nil }.count
+        let rows = results.filter { filtering == 0 || (filtering == 1) == (store.states[$0.id] != nil) }
+        // 批量修改只接受已停止的环境。搜索范围或状态变化时移除隐藏项，防止误改。
+        let editable = Set(rows.filter { store.states[$0.id] == nil && store.testing != $0.id }.map(\.id))
+        return VStack(spacing:15) {
+            HStack {
+                statusFilter([results.count,active,results.count-active])
+                Spacer()
+                searchBar
+            }
+            VStack(spacing:0) {
+                HStack(spacing:10) {
+                    Toggle("全选可修改的环境",isOn:Binding(get:{ !editable.isEmpty && editable.isSubset(of:selection) },
+                        set:{ selection = $0 ? editable : [] }))
+                        .labelsHidden().toggleStyle(.checkbox).frame(width:18).disabled(editable.isEmpty)
+                        .help("全选当前列表中已停止的环境")
+                    Text("环境名称 / 分组").frame(maxWidth:.infinity,alignment:.leading)
+                    Text("浏览器与指纹").frame(width:132,alignment:.leading)
+                    Text("网络出口").frame(width:138,alignment:.leading)
+                    Text("状态").frame(width:83,alignment:.leading)
+                    Text("操作").frame(width:114,alignment:.leading)
+                }.tableHeading(theme.heading)
+                if rows.isEmpty {
+                    placeholder("square.stack.3d.up", "没有匹配的环境", "试试其他筛选条件，或创建一个新环境。")
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing:0) {
+                            ForEach(rows) { p in
+                                profileRow(p)
+                                Divider().opacity(0.55)
+                            }
+                        }
+                    }
+                }
+            }.board()
+            HStack {
+                Text(selection.isEmpty ? "共 \(rows.count) 个环境" : "已选 \(selection.count) 个环境")
+                    .foregroundStyle(Color.secondaryInk)
+                if !selection.isEmpty {
+                    Button("清空选择") { selection.removeAll() }.buttonStyle(.link)
+                }
+                Spacer()
+                if !store.states.isEmpty {
+                    Button("停止全部环境") {
+                        for id in Array(store.states.keys) { Task { await store.stop(id) } }
+                    }.buttonStyle(.plain).foregroundStyle(Color.sea)
+                } else if store.library.nodes.isEmpty {
+                    Button("导入 Clash 代理  →") { page = .proxies; group = nil; importing = true }
+                        .buttonStyle(.plain).foregroundStyle(Color.sea)
+                }
+            }.font(.system(size:12))
+        }.onChange(of:editable) { _,ids in selection.formIntersection(ids) }
+    }
+    private func profileRow(_ p: Profile) -> some View {
+        let state = store.states[p.id]
+        let node = store.library.node(p.proxy)
+        let region = store.regions[p.id]
+        let language = p.autoLanguage == true ? region?.language ?? "自动语言" : (p.language.isEmpty ? "系统语言" : p.language)
+        let timezone = p.autoTimezone == true ? region?.timezone ?? "自动时区" : p.timezone
+        let count = p.fingerprint.blocked.union(p.proxy == nil ? [] : [.rtc]).count
+        let detail = p.needsRegion ? [language,timezone].filter { !$0.isEmpty }.joined(separator:" · ")
+            : (p.browser.isGecko || count == 0 ? language : "\(language) · \(count) 项保护")
+        return HStack(spacing:10) {
+            Toggle("选择\(p.name)",isOn:Binding(get:{ selection.contains(p.id) },set:{ isOn in
+                if isOn { selection.insert(p.id) } else { selection.remove(p.id) }
+            })).labelsHidden().toggleStyle(.checkbox).frame(width:18)
+                .disabled(state != nil || store.testing == p.id).help("选择已停止的环境进行批量修改")
+            HStack(spacing:10) {
+                ProfileBadge(id:p.id,ink:theme.motif)
+                twoLines(p.name, p.group.isEmpty ? "未分组" : p.group)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            twoLines(p.browser == .firefoxDev ? "Firefox Dev" : p.browser.rawValue, detail)
+                .frame(width:132,alignment:.leading)
+            twoLines(node?.name ?? (p.proxy == nil ? "系统网络" : "节点缺失"),
+                     region?.coordinates ?? store.port(p.id).map { "127.0.0.1:\($0)" } ?? node?.kind.uppercased() ?? "未指定代理")
+                .frame(width:138,alignment:.leading).help(region?.coordinates.map { "估算纬度、经度 " + $0 } ?? "网络出口")
+            HStack(spacing:6) {
+                Circle().fill(state == nil ? Color.secondaryInk.opacity(0.55) : .online).frame(width:7,height:7)
+                Text(state ?? "未启动").font(.system(size:12))
+            }.foregroundStyle(state == nil ? Color.secondaryInk : .online)
+                .padding(.vertical,4).padding(.horizontal,6)
+                .background(state == nil ? Color.clear : Color.online.opacity(0.09),in:Capsule())
+                .frame(width:83,alignment:.leading)
+            HStack(spacing:10) {
+                if state == nil {
+                    Button { Task { await store.start(p) } } label: { Label("启动",systemImage:"play.fill") }
+                        .buttonStyle(ActionStyle(primary:false))
+                } else {
+                    Button { Task { await store.stop(p.id) } } label: { Label("停止",systemImage:"stop.fill") }
+                        .buttonStyle(ActionStyle(primary:false,danger:true)).disabled(state != "运行中")
+                }
+                Menu {
+                    if state == "运行中" { Button("显示窗口") { store.focus(p.id) } }
+                    Button("启动并检测指纹") { Task { await store.start(p,inspect:true) } }.disabled(state != nil)
+                    Button("编辑环境") { editing = p }.disabled(state != nil)
+                    Button("内核测试…") { editorTab = 5; editing = p }.disabled(state != nil)
+                    Button("复制配置（不复制数据）") {
+                        var copy = p
+                        copy.id = UUID(); copy.name += " 副本"; copy.updated = nil
+                        editing = copy
+                    }
+                    Button("显示数据目录") {
+                        NSWorkspace.shared.open(store.storage.browserData(p.id))
+                    }.disabled(!FileManager.default.fileExists(atPath:store.storage.browserData(p.id).path))
+                    Divider()
+                    Button("移除环境",role:.destructive) { deleteProfile = p }.disabled(state != nil)
+                } label: { Image(systemName:"ellipsis").frame(width:28,height:28) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("更多操作")
+            }.frame(width:114,alignment:.leading)
+        }.padding(.horizontal,15).frame(height:66).lineLimit(1)
+            .modifier(HoverFill())
+            .background(selection.contains(p.id) ? Color.sea.opacity(0.06) : .clear)
+    }
+    private func twoLines(_ title: String, _ detail: String) -> some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(title).font(.system(size:13,weight:.medium)).lineLimit(1).help(title)
+            Text(detail).font(.system(size:12)).lineLimit(1).foregroundStyle(Color.secondaryInk).help(detail)
+        }
+    }
+    private var proxies: some View {
+        let nodes = store.library.nodes.filter { n in
+            search.isEmpty || [n.name,n.kind,n.server].contains { $0.localizedCaseInsensitiveContains(search) }
+        }
+        return VStack(spacing:14) {
+            HStack {
+                Text("共 \(store.library.nodes.count) 个节点").fontWeight(.medium)
+                Spacer()
+                searchBar
+            }
+            VStack(spacing:0) {
+                HStack {
+                    Text("代理名称").frame(maxWidth:.infinity,alignment:.leading)
+                    Text("协议").frame(width:90,alignment:.leading)
+                    Text("服务器").frame(width:195,alignment:.leading)
+                    Text("绑定环境").frame(width:78,alignment:.leading)
+                    Text("操作").frame(width:160)
+                }.tableHeading(theme.heading)
+                if nodes.isEmpty {
+                    placeholder("point.3.connected.trianglepath.dotted",
+                                search.isEmpty ? "还没有代理节点" : "未找到节点",
+                                search.isEmpty ? "支持 Clash YAML 文件、HTTPS 订阅与 SS 链接。" : "请更换搜索条件。")
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing:0) {
+                            ForEach(nodes) { n in
+                                HStack {
+                                    HStack {
+                                        Text(n.name).fontWeight(.medium).lineLimit(1).help(n.name)
+                                        if n.insecure { Image(systemName:"exclamationmark.triangle").foregroundStyle(.orange).help("该节点跳过证书校验") }
+                                    }.frame(maxWidth:.infinity,alignment:.leading)
+                                    Text(n.kind.uppercased()).font(.system(size:12,weight:.semibold))
+                                        .foregroundStyle(Color.sea).frame(width:90,alignment:.leading)
+                                    Text("\(n.server):\(String(n.port))").lineLimit(1).truncationMode(.middle)
+                                        .frame(width:195,alignment:.leading)
+                                    Text(String(store.library.profiles.filter { $0.proxy == n.id }.count)).frame(width:78,alignment:.leading)
+                                    HStack(spacing:12) {
+                                        Button {
+                                            Task { await store.checkProxy(n.id) }
+                                        } label: {
+                                            Text(store.checking == n.id ? "检测中…" :
+                                                 store.latency[n.id].map { "\($0) ms" } ?? "检测连接")
+                                                .frame(width:70)
+                                        }.buttonStyle(.link).disabled(store.checking != nil)
+                                            .help("通过此节点请求 " + ProxyCheck.target)
+                                        Button { editing = Profile(name:String(n.name.prefix(60)),proxy:n.id) } label: {
+                                            Image(systemName:"plus.square").frame(width:24,height:24)
+                                        }.buttonStyle(.plain).help("使用此代理新建环境")
+                                        Button { deleteNode = n } label: { Image(systemName:"trash").frame(width:24,height:24) }
+                                            .buttonStyle(.plain).foregroundStyle(Color.secondaryInk)
+                                            .disabled(store.checking == n.id).help("删除节点")
+                                    }.frame(width:160)
+                                }.padding(.horizontal,15).frame(height:58)
+                                Divider().opacity(0.45)
+                            }
+                        }
+                    }
+                }
+            }.board()
+            Text(verbatim:"点击检测连接时会通过该节点请求 www.gstatic.com。耗时包含连接与响应时间。").font(.system(size:12))
+                .foregroundStyle(Color.secondaryInk).frame(maxWidth:.infinity,alignment:.leading)
+        }
+    }
+    private func placeholder(_ symbol: String, _ title: String, _ subtitle: String) -> some View {
+        VStack(spacing:10) {
+            Image(systemName:symbol).font(.system(size:35,weight:.light)).foregroundStyle(Color.sea).padding(.bottom,6)
+            Text(title).font(.system(size:16,weight:.semibold))
+            Text(subtitle).foregroundStyle(Color.secondaryInk)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+    }
+    private var about: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:18) {
+                Text("工作区外观").font(.headline)
+                HStack(spacing:12) {
+                    ForEach(WorkspaceTheme.allCases,id:\.self) { item in
+                        Button { appearance = item } label: {
+                            VStack(spacing:7) {
+                                HStack(spacing:0) {
+                                    item.resolved(systemScheme).rail.frame(width:21)
+                                    ZStack {
+                                        item.resolved(systemScheme).canvas
+                                        if item == .system {
+                                            Image(systemName:"circle.lefthalf.filled")
+                                        } else if item == appearance {
+                                            Image(systemName:"checkmark.circle.fill")
+                                                .foregroundStyle(item == .graphite ? Color.white : Color.action)
+                                        }
+                                    }
+                                }.frame(width:77,height:46).clipShape(RoundedRectangle(cornerRadius:8))
+                                    .overlay(RoundedRectangle(cornerRadius:8).stroke(
+                                        item == appearance ? Color.sea : Color.hairline,lineWidth:item == appearance ? 2 : 1))
+                                Text(item.name).font(.system(size:12))
+                            }.padding(3).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel(item.name)
+                            .accessibilityAddTraits(appearance == item ? .isSelected : [])
+                    }
+                }
+                Divider()
+                Text("可用浏览器").font(.headline)
+                ForEach(Browser.allCases,id:\.self) { browser in
+                    HStack {
+                        Image(systemName:"globe")
+                        Text(browser == .isletGecko ? "IsletGecko（自编译，无自动更新）" : browser.rawValue)
+                        Spacer()
+                        Text(browser.binary == nil ? "未安装" : "已检测到").foregroundStyle(browser.binary == nil ? Color.secondaryInk : .sea)
+                    }
+                }
+                Divider()
+                Text("环境数据").font(.headline)
+                HStack {
+                    Text(store.storage.root.path).textSelection(.enabled)
+                    Spacer()
+                    Button("在访达中打开") {
+                        do { try store.storage.prepare(store.storage.root); NSWorkspace.shared.open(store.storage.root) }
+                        catch { store.error = error.localizedDescription }
+                    }
+                }
+                Divider()
+                Text("Islet  0.7.0  ·  Mihomo  1.19.35").fontWeight(.semibold)
+                Label(KernelQA.available ? "Gecko QA 内核已就绪，可在环境中运行本机测试" : "未检测到 Gecko-QA 文件夹",
+                      systemImage:KernelQA.available ? "checkmark.circle" : "exclamationmark.circle")
+                    .foregroundStyle(KernelQA.available ? Color.sea : Color.secondaryInk)
+                Text("在编辑环境时可调整指纹参数和隐私保护。各浏览器支持程度不同，请用「启动并检测指纹」核对实测值。限制接口会影响部分网站功能。")
+                    .foregroundStyle(Color.secondaryInk).lineSpacing(4).fixedSize(horizontal:false,vertical:true)
+                Button("查看第三方许可") { if let url = Bundle.main.resourceURL { NSWorkspace.shared.open(url) } }
+            }.padding(24).board()
+        }
+    }
+}
+
+private extension View {
+    func board() -> some View {
+        self.background(Color.surface).clipShape(RoundedRectangle(cornerRadius:14))
+            .overlay(RoundedRectangle(cornerRadius:14).stroke(Color.hairline))
+    }
+    func tableHeading(_ background:Color) -> some View {
+        self.font(.system(size:12,weight:.medium)).foregroundStyle(Color.secondaryInk)
+            .padding(.horizontal,15).frame(height:38).background(background)
+    }
+}
