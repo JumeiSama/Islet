@@ -22,8 +22,17 @@ class PackageTests(unittest.TestCase):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(pe)
                 if engine == "gecko":
-                    (app / "application.ini").write_text(
-                        "Name=IsletGecko\nCodeName=IsletGecko\nVersion=162.0.1\n")
+                    ini = app / "application.ini"
+                    basic = "[App]\nName=IsletGecko\nVersion=162.0.1\n"
+                    for suffix in ("", "CodeName=IsletGecko\n"):
+                        ini.write_text(basic + suffix)
+                        verify.check_layout(app, engine)
+                    for bad in (basic + "CodeName=Nightly\n", basic.replace("IsletGecko", "Firefox"),
+                                basic.replace("162.0.1", "162.0.2")):
+                        ini.write_text(bad)
+                        with self.assertRaises(ValueError):
+                            verify.check_layout(app, engine)
+                    ini.write_text(basic)
                 verify.check_layout(app, engine)
                 exe = app / verify.FILES[engine][0]
                 exe.write_bytes(pe[:-2] + b"\x4c\x01")

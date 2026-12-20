@@ -2,7 +2,7 @@ name: Windows isolated kernel builds
 on:
   push:
     branches: [codex/windows-port]
-    paths: ['.github/workflows/windows-hosted-kernels.yml','Kernel/Windows/Hosted.ps1','Kernel/Windows/*.patch','Kernel/Windows/args.gn','Kernel/Windows/mozconfig']
+    paths: ['.github/workflows/windows-hosted-kernels.yml','Kernel/Windows/Hosted.ps1','Kernel/Windows/*.patch','Kernel/Windows/args.gn','Kernel/Windows/mozconfig','Kernel/Windows/verify.py']
   workflow_dispatch:
 
 permissions:
@@ -36,6 +36,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Test package validation
+        if: steps.selection.outputs.selected == 'yes'
+        run: python -B Kernel/Windows/test_windows.py
       - name: Install verified toolchain
         if: steps.selection.outputs.selected == 'yes'
         run: ./Kernel/Windows/Hosted.ps1 -Engine ${{ matrix.engine }} -Phase setup

@@ -1,5 +1,6 @@
 """检查移动后的 Windows 内核。运行测试只加载本地页面，并使用一次性资料目录。"""
 import argparse
+import configparser
 import hashlib
 import json
 import os
@@ -40,9 +41,14 @@ def check_layout(root, engine):
                 if stream.read(6) != b"PE\0\0\x64\x86":
                     raise ValueError(f"需要 AMD64 {path}")
     if engine == "gecko":
-        lines = (root / "application.ini").read_text(encoding="utf-8").splitlines()
-        if not {"Name=IsletGecko", "CodeName=IsletGecko", "Version=" + GECKO} <= set(lines):
-            raise ValueError("Gecko 品牌或版本不符")
+        # 上游 build/moz.build 只在显示名与基础名不同时才会生成 CodeName。
+        # 缺省时沿用 Name，但显式错误的 CodeName、Name 或 Version 一律拒绝。
+        ini = configparser.ConfigParser(interpolation=None)
+        ini.read(root / "application.ini", encoding="utf-8-sig")
+        app = ini["App"]
+        if (app.get("Name") != BRANDS["gecko"] or app.get("Version") != GECKO
+                or app.get("CodeName", app.get("Name")) != BRANDS["gecko"]):
+            raise ValueError(f"Gecko 品牌或版本不符 {app.get('Name')} {app.get('CodeName')} {app.get('Version')}")
 
 
 def accept(root, engine):
