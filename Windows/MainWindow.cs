@@ -16,6 +16,8 @@ internal sealed partial class MainWindow : Window
     private readonly BrowserRuntime runtime;
     private readonly ExtensionCenter extensions;
     private readonly KernelCenter kernels;
+    // 退出期间禁用整个内容树，阻止键盘快捷键和鼠标重复触发启动。
+    private readonly ContentControl root = new() { HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch };
     private readonly Grid nav = new();
     private readonly StackPanel menu = new() { Spacing=5, Margin=new Thickness(12,18,12,18) };
     private readonly ContentControl host = new() { HorizontalContentAlignment=HorizontalAlignment.Stretch, VerticalContentAlignment=VerticalAlignment.Stretch };
@@ -58,7 +60,8 @@ internal sealed partial class MainWindow : Window
         Grid.SetRow(host,2); content.Children.Add(host);
         Grid.SetColumn(content,1);
         nav.Children.Add(content);
-        Content=nav;
+        root.Content=nav;
+        Content=root;
         Appearance();
         Navigation();
         Render();
@@ -71,12 +74,12 @@ internal sealed partial class MainWindow : Window
                 if (store.Profiles.Any(p=>runtime.Running(p.Id)) &&
                     !await Confirm("停止所有环境并退出？","请先保存浏览器中的工作。","停止并退出")) return;
                 timer.Stop();
-                nav.IsEnabled=false;
+                root.IsEnabled=false;
                 await runtime.StopAllAsync();
                 runtime.Dispose();
                 closed=true;
                 Close();
-            } catch(Exception ex) { Error(ex); nav.IsEnabled=true; }
+            } catch(Exception ex) { Error(ex); root.IsEnabled=true; }
             finally { closing=false; }
         };
     }

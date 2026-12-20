@@ -43,6 +43,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: winui-win-x64-v1-${{ hashFiles('Windows/Islet.csproj') }}
       - name: Build WinUI 3 and fetch verified Mihomo
         run: |
           python -B Kernel/Windows/test_windows.py
@@ -74,6 +78,8 @@ jobs:
       - name: Validate portable installation on a fresh Windows host
         run: |
           $ErrorActionPreference = "Stop"
+          Get-ChildItem Islet -Include *.pri,*.xbf -Recurse | Select-Object Name,Length
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name,Free
           $app = Start-Process "$PWD/Islet/Islet.exe" -ArgumentList '--self-test' -PassThru
           try {
             if (!$app.WaitForExit(125000)) { throw "Timeout in Windows acceptance" }
