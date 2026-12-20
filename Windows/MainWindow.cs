@@ -61,7 +61,9 @@ internal sealed partial class MainWindow : Window
         };
         Content=nav;
         Appearance();
-        Navigation();
+        // WinUI 在模板加载前还没有选中项索引，此时写 SelectedItem 会抛出
+        // ERROR_NOT_FOUND。等导航控件挂载后构造菜单，并在加入前设置选中态。
+        nav.Loaded += (_,_)=>Navigation();
         Render();
         AppWindow.Closing += async (_,args) => {
             if (closed) return;
@@ -109,6 +111,7 @@ internal sealed partial class MainWindow : Window
         await store.SelfTestAsync(); log.Add("PASS Swift bridge, persistence, templates, batch, extension versions");
         await proxies.SelfTestAsync(); log.Add("PASS embedded Mihomo and protected storage");
         await runtime.SelfTestAsync(); log.Add("PASS Windows processes, ports, profile preferences");
+        await extensions.SelfTestAsync(); log.Add("PASS extension inventory, assignments, history and store reminders");
         await kernels.SelfTestAsync(); log.Add("PASS kernel validation");
         foreach(var page in names) {
             current=page;
@@ -119,8 +122,11 @@ internal sealed partial class MainWindow : Window
         }
         var installed=engines.Where(name=>kernels.Resolve(name)!=null).ToArray();
         log.Add("Detected "+string.Join(", ",installed));
-        if (installed.Length>0) {
-            var profile=new Profile { Id=Guid.NewGuid().ToString(),Name="独立启动测试",Browser=installed[0] };
+        // 两种上游浏览器分别验证，不允许浏览器缺失时跳过整个启动测试。
+        if (!installed.Contains("Firefox") || !installed.Any(b=>b is "Edge" or "Chrome"))
+            throw new InvalidOperationException("验收机需要 Firefox 和 Edge 或 Chrome。");
+        foreach(var browser in installed) {
+            var profile=new Profile { Id=Guid.NewGuid().ToString(),Name="独立启动测试",Browser=browser };
             await runtime.StartAsync(profile,"about:blank");
             await Task.Delay(1600);
             if (!runtime.Running(profile.Id)) throw new Exception("Browser exited early");
@@ -141,15 +147,15 @@ internal sealed partial class MainWindow : Window
         nav.MenuItems.Clear();
         for(int index=0;index<names.Length;index++) {
             var item = new NavigationViewItem {Content=names[index],Tag=names[index], Icon=new FontIcon {Glyph=icons[index]}};
+            item.IsSelected=current==names[index] && group==null;
             nav.MenuItems.Add(item);
-            if (current==names[index] && group==null) nav.SelectedItem=item;
         }
         nav.MenuItems.Add(new NavigationViewItemHeader {Content="环境分组"});
         foreach (var g in store.Profiles.GroupBy(p=>p.Group).OrderBy(g=>g.Key)) {
             var item=new NavigationViewItem { Content=$"{(g.Key==""?"未分组":g.Key)}   {g.Count()}",Tag=names[0],
                 DataContext=g.Key, Icon=new FontIcon {Glyph="\uE8B7"} };
+            item.IsSelected=group==g.Key && current==names[0];
             nav.MenuItems.Add(item);
-            if (group==g.Key && current==names[0]) nav.SelectedItem=item;
         }
         rebuilding=false;
     }

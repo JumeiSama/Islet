@@ -129,8 +129,9 @@ internal sealed class ExtensionCenter
     // 从磁盘重新取得快照，避免多个环境异步启动后，较晚的确认覆盖先前的确认。
     // 锁内只读写小型配置，不等待 Swift 或浏览器。写入失败时旧文件仍然可用。
     private static readonly object Gate = new();
-    private static string Catalog => Path.Combine(Paths.Root, "extension-center.json");
-    private static Entry[] Load()
+    // 自测实例使用独立文件，避免测试期间覆盖主窗口或其他测试的收藏和回执。
+    private string Catalog { get; init; } = Path.Combine(Paths.Root, "extension-center.json");
+    private Entry[] Load()
     {
         lock (Gate)
         {
@@ -152,7 +153,7 @@ internal sealed class ExtensionCenter
         }
     }
 
-    private static void Change(Func<List<Entry>, bool> edit)
+    private void Change(Func<List<Entry>, bool> edit)
     {
         lock (Gate)
         {
@@ -241,6 +242,110 @@ internal sealed class ExtensionCenter
                 Pending = targets, History = history };
             return true;
         });
+    }
+
+    public async Task SelfTestAsync()
+    {
+        // 必须在创建任何目录、读取收藏或调用桥接前退出。测试不依赖工作区已有环境，
+        // 只复用运行状态查询和本地 Swift 比较，绝不调用 StartAsync 或商店查询。
+        if (!Paths.IsTest) return;
+
+        static void Check(bool condition, string detail)
+        {
+            if (!condition) throw new InvalidOperationException("扩展中心自检失败：" + detail);
+        }
+        static Profile Sample(string browser) => new() { Id = Guid.NewGuid().ToString(), Browser = browser };
+        var edge = Sample("Edge");
+        var chrome = Sample("IsletChromium");
+        var firefox = Sample("Firefox");
+        var test = new ExtensionCenter(() => new[] { edge, chrome, firefox }, runtime, getStatus)
+        {
+            Catalog = Path.Combine(Paths.Root, $"extensions-test-{edge.Id}.json")
+        };
+        var code = new string('a', 32);
+        const string addonId = "sample@islet.invalid";
+        var chromium = new Entry("测试 Chromium", code, false, code, "", [], [], []);
+        var gecko = new Entry("测试 Firefox", "islet-sample", true, "", "", [], [], []);
+        var storeUrl = $"https://chromewebstore.google.com/detail/{code}";
+        const string firefoxUrl = "https://addons.mozilla.org/firefox/addon/islet-sample/";
+        var edgeRoot = Paths.Data(edge.Id);
+        var firefoxRoot = Paths.Data(firefox.Id);
+        var parent = Path.Combine(Paths.Root, "Profiles");
+        Check(Exists(Paths.Root, true), "测试根目录不可用");
+        if (!Exists(parent, true)) Directory.CreateDirectory(parent);
+        Check(!Exists(edgeRoot, true) && !Exists(firefoxRoot, true) && !Exists(test.Catalog, false),
+            "测试目录或收藏已存在");
+
+        void Manifest(string version)
+        {
+            var folder = Path.Combine(edgeRoot, "Default", "Extensions", code, version + "_0");
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, "manifest.json"),
+                JsonSerializer.SerializeToUtf8Bytes(new { name = "本地样例", version }));
+        }
+
+        try
+        {
+            test.Change(items => { items.Add(chromium); items.Add(gecko); return true; });
+            Check(await test.PendingUrlAsync(edge) == null, "收藏未分配时出现提醒");
+            bool rejected = false;
+            try { test.Assign(chromium, code, "", [firefox.Id]); }
+            catch (InvalidOperationException) { rejected = true; }
+            Check(rejected && test.Load().All(e => e.Targets.Length == 0), "允许跨内核分配");
+
+            // 只取 URL 不应消耗提醒。错误页的回执和其他环境的回执也不能代为确认。
+            test.Assign(chromium, code, "", [edge.Id, chrome.Id]);
+            Check(await test.PendingUrlAsync(edge) == storeUrl, "缺失扩展未提示");
+            test.Acknowledge(edge, firefoxUrl);
+            Check(await test.PendingUrlAsync(edge) == storeUrl, "错误回执消耗了提醒");
+            test.Acknowledge(edge, storeUrl);
+            Check(await test.PendingUrlAsync(edge) == null && await test.PendingUrlAsync(chrome) == storeUrl,
+                "回执未按环境隔离");
+
+            // 1.9 与 1.10 能区分数字比较和字符串比较。旧目录继续保留，验证选取最高版本。
+            Manifest("1.9");
+            Check(Inventory(edge).Single() == new Row("本地样例", "1.9", "本地文件", code), "Chromium 清单");
+            test.Assign(chromium, code, "1.10", [edge.Id]);
+            Check(await test.PendingUrlAsync(edge) == storeUrl && await test.PendingUrlAsync(chrome) == null,
+                "版本过低或取消分配");
+            Manifest("1.10.0");
+            var rule = test.Load().Single(e => !e.Gecko);
+            Check(await test.Status(rule, Inventory(edge)) == "1.10.0 · 版本达标" &&
+                await test.PendingUrlAsync(edge) == null, "多版本与末尾零比较");
+            test.Assign(chromium, code, "2", [edge.Id]);
+            Check(test.Load().Single(e => !e.Gecko).History.SequenceEqual(new[] { "1.10" }) &&
+                await test.PendingUrlAsync(edge) == storeUrl, "最低版本历史或重新提醒");
+            test.Assign(chromium, code, "", []);
+            Check(await test.PendingUrlAsync(edge) == null && Inventory(edge).Length == 2, "撤销分配应保留文件");
+
+            // 故意放入同 ID 的系统扩展，确保只比较本环境的用户扩展。
+            Directory.CreateDirectory(firefoxRoot);
+            var file = Path.Combine(firefoxRoot, "extensions.json");
+            File.WriteAllBytes(file, JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                addons = new object[]
+                {
+                    new { type = "extension", location = "app-system", id = addonId, version = "99" },
+                    new { type = "extension", location = "app-profile", id = addonId, version = "2.0",
+                        active = false, defaultLocale = new { name = "停用样例" } }
+                }
+            }));
+            Check(Inventory(firefox).Single() == new Row("停用样例", "2.0", "停用", addonId), "Firefox 清单过滤");
+            test.Assign(gecko, addonId, "2", [firefox.Id]);
+            Check(await test.PendingUrlAsync(firefox) == null, "停用但达标的扩展被视为缺失");
+            test.Assign(gecko, addonId, "2.1", [firefox.Id]);
+            Check(await test.PendingUrlAsync(firefox) == firefoxUrl, "Firefox 商店短名与扩展 ID 的映射");
+            File.WriteAllText(file, "{");
+            Check(await test.PendingUrlAsync(firefox) == null && test.Load().Single(e => e.Gecko).Pending.Contains(firefox.Id),
+                "损坏清单应跳过提醒并保留待办");
+        }
+        finally
+        {
+            // 仅清理本次生成的两个目录和独立收藏，保留其他集成测试的工作区。
+            File.Delete(test.Catalog);
+            if (Exists(edgeRoot, true)) Directory.Delete(edgeRoot, true);
+            if (Exists(firefoxRoot, true)) Directory.Delete(firefoxRoot, true);
+        }
     }
 
     private static TextBlock Text(string value, double size = 14) => new()
@@ -520,12 +625,10 @@ internal sealed class ExtensionCenter
                     "Edge" => "edge://extensions/", "Brave" => "brave://extensions/",
                     "Firefox" or "IsletGecko" => "about:addons", _ => "chrome://extensions/"
                 };
-                // 运行时限制启动参数的协议。浏览器内部地址只供用户在地址栏输入，
-                // 这里用允许的空白页启动，不尝试通过外部跳转绕过协议限制。
-                card.Children.Add(Text($"管理扩展 · 在此环境的地址栏输入 {manage}"));
+                // 管理页仅由浏览器类型决定，走运行时的固定地址校验，不消耗商店提醒。
                 if (stopped) card.Children.Add(Line(Command("商店安装", () => Store(p)),
-                    ActionButton("启动空白页", () => Open(p, "about:blank"))));
-                else card.Children.Add(Text("环境运行中，停止后请刷新清单。"));
+                    ActionButton("打开扩展管理页", () => Open(p, manage))));
+                else card.Children.Add(Text($"环境运行中，可在地址栏输入 {manage}，或停止后刷新清单。"));
                 cards.Add((card, string.Join(" ", keywords)));
                 body.Children.Add(card);
             }

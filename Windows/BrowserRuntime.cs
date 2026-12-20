@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -47,9 +49,15 @@ internal sealed class BrowserRuntime : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (sessions.TryGetValue(profile.Id, out var existing))
-                return existing.Stop.IsCancellationRequested
-                    ? Task.FromException(new InvalidOperationException("此环境正在停止。"))
-                    : existing.Ready.Task;
+            {
+                if (existing.Stop.IsCancellationRequested)
+                    return Task.FromException(new InvalidOperationException("此环境正在停止。"));
+                // 两个按钮可能同时完成异步检查。已有任务并未打开后来的指定页面，
+                // 不能让调用方误以为商店提醒已展示，或把地址传给其他浏览器进程。
+                if (!string.IsNullOrWhiteSpace(overrideUrl))
+                    return Task.FromException(new InvalidOperationException("请先停止此环境，再打开指定页面。"));
+                return existing.Ready.Task;
+            }
             var session = new Session();
             sessions.Add(profile.Id, session);
             session.Lifetime = Task.Run(() => RunAsync(profile, overrideUrl, session));
@@ -296,6 +304,37 @@ internal sealed class BrowserRuntime : IDisposable
         finally { File.Delete(temp); }
     }
 
+    private static string InspectionPage => new Uri(Path.Combine(AppContext.BaseDirectory, "inspect.html")).AbsoluteUri;
+
+    private static string Destination(Profile p, string? overrideUrl)
+    {
+        // 内部页面只接受调用方明确要求的固定地址，不能由持久化首页指定。
+        // 在 URI 规范化前逐字比较，避免路径折叠、转义、查询串或片段扩大白名单。
+        bool requested = !string.IsNullOrWhiteSpace(overrideUrl);
+        string page = requested ? overrideUrl! : p.Homepage;
+        if (string.IsNullOrWhiteSpace(page) || page == "about:blank") return "about:blank";
+        if (requested)
+        {
+            string? manager = p.Browser switch
+            {
+                "IsletGecko" or "Firefox" => "about:addons",
+                "IsletChromium" or "Chrome" => "chrome://extensions/",
+                "Edge" => "edge://extensions/",
+                "Brave" => "brave://extensions/",
+                _ => null
+            };
+            if (page == manager || page == InspectionPage) return page;
+        }
+
+        // 与 Swift 的首页校验一致。即使配置被手工修改，也不把凭据、控制字符、
+        // 其他内部协议或任意文件路径传入浏览器命令行。
+        if (page.Any(c => char.IsControl(c) || char.IsWhiteSpace(c) || c == '\\') ||
+            !Uri.TryCreate(page, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https") ||
+            uri.Host.Length == 0 || uri.UserInfo.Length != 0 || uri.Port is < 1 or > 65535)
+            throw new InvalidDataException("只允许无账号密码的 HTTP(S) 地址、空白页或指定的浏览器管理页和检测页。");
+        return uri.AbsoluteUri;
+    }
+
     private static ProcessStartInfo Prepare(Profile p, string exe, string directory, string? url, int? port)
     {
         bool gecko = p.Browser is "Firefox" or "IsletGecko";
@@ -304,14 +343,10 @@ internal sealed class BrowserRuntime : IDisposable
         if (port.HasValue != !string.IsNullOrEmpty(p.ProxyId) || port is < 1 or > 65535)
             throw new InvalidDataException("代理绑定与本地端口不匹配。");
 
-        // 只允许普通网页、空白页与应用自带的本地检查页，防止把输入解释为启动开关。
-        var local = new Uri(Path.Combine(AppContext.BaseDirectory, "inspect.html"));
-        string page = string.IsNullOrWhiteSpace(url) ? p.Homepage : url;
-        if (string.IsNullOrWhiteSpace(page)) page = "about:blank";
-        if (!Uri.TryCreate(page, UriKind.Absolute, out var uri) ||
-            !(uri.Scheme is "http" or "https" || page == "about:blank" ||
-              (url != null && uri.IsFile && uri.LocalPath.Equals(local.LocalPath, StringComparison.OrdinalIgnoreCase))))
-            throw new InvalidDataException("首页必须是有效的 HTTP 或 HTTPS 网址。");
+        string page = Destination(p, url);
+        // 语言会同时进入启动参数和浏览器偏好，沿用共享层的单一语言标签约束。
+        if (!string.IsNullOrEmpty(p.Language) && !Regex.IsMatch(p.Language, @"\A[a-z]{2,3}-[A-Z]{2}\z"))
+            throw new InvalidDataException("网页语言格式无效，请填写如 zh-CN 的语言标签。");
 
         var start = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! };
         var args = start.ArgumentList;
@@ -340,12 +375,25 @@ internal sealed class BrowserRuntime : IDisposable
         {
             WriteChromium(p, directory);
             args.Add("--user-data-dir=" + directory);
+            // 固定到写入站点权限的配置目录，避免浏览器记住的上次选择指向另一份配置。
+            args.Add("--profile-directory=Default");
             args.Add("--no-first-run");
             args.Add("--no-default-browser-check");
+            args.Add("--disable-default-apps");
             args.Add("--disable-background-mode");
             args.Add("--disable-sync");
-            if (!string.IsNullOrWhiteSpace(p.Language)) args.Add("--lang=" + p.Language);
+            // 后台网络总开关也会影响扩展更新。仅本地检测和显式空白页自测使用，
+            // 常规浏览、官方商店和管理页保留浏览器自身的更新能力。
+            if (page == InspectionPage || url == "about:blank") args.Add("--disable-background-networking");
+            if (!string.IsNullOrEmpty(p.Language))
+            {
+                args.Add("--lang=" + p.Language);
+                args.Add("--accept-lang=" + p.Language + "," + p.Language.Split('-')[0]);
+            }
+            // 网页的颜色偏好和工具栏外观分别处理，跟随系统时不传覆盖参数。
             if (p.Theme == "dark") args.Add("--force-dark-mode");
+            if (p.Theme is "dark" or "light")
+                args.Add("--blink-settings=preferredColorScheme=" + (p.Theme == "dark" ? "0" : "1"));
             if (p.BlockWebGL) args.Add("--disable-webgl");
             if (p.Browser == "IsletChromium" && p.BlockOfflineAudio) args.Add("--disable-blink-features=IsletOfflineAudio");
             if (p.BlockNotifications) args.Add("--disable-notifications");
@@ -358,7 +406,7 @@ internal sealed class BrowserRuntime : IDisposable
             }
         }
         // 不改系统时区，不修改硬件并发数，也不安装页面脚本。
-        args.Add(uri.AbsoluteUri);
+        args.Add(page);
         return start;
     }
 
@@ -380,6 +428,7 @@ internal sealed class BrowserRuntime : IDisposable
         var prefs = new Dictionary<string, object>
         {
             ["webgl.disabled"] = p.BlockWebGL,
+            ["webgl.enable-debug-renderer-info"] = false,
             ["media.peerconnection.enabled"] = !p.BlockRTC && port == null,
             ["dom.webaudio.enabled"] = !p.BlockAudio,
             ["geo.enabled"] = !p.BlockLocation,
@@ -392,12 +441,24 @@ internal sealed class BrowserRuntime : IDisposable
             ["network.proxy.ssl_port"] = port ?? 0,
             ["network.proxy.no_proxies_on"] = "",
             ["network.proxy.failover_direct"] = false,
+            // 避免页面尚未访问就预先解析域名或拉取下一个链接。
+            ["network.dns.disablePrefetch"] = true,
+            ["network.prefetch-next"] = false,
             ["network.http.http3.enable"] = port == null,
+            ["browser.startup.homepage_override.mstone"] = "ignore",
+            ["browser.startup.page"] = 0,
             ["browser.shell.checkDefaultBrowser"] = false,
-            ["browser.aboutwelcome.enabled"] = false
+            ["browser.aboutwelcome.enabled"] = false,
+            ["datareporting.policy.dataSubmissionEnabled"] = false
         };
         if (p.Browser == "IsletGecko") prefs["islet.privacy.blockOfflineAudio"] = p.BlockOfflineAudio;
-        if (!string.IsNullOrWhiteSpace(p.Language)) prefs["intl.accept_languages"] = p.Language;
+        // 清空网页语言后也要覆盖 Firefox 缓存在 prefs.js 的旧语言，而非仅从 user.js 删除。
+        string language = string.IsNullOrEmpty(p.Language) ? CultureInfo.CurrentUICulture.Name : p.Language;
+        if (language.Length != 0)
+        {
+            string primary = language.Split('-')[0];
+            prefs["intl.accept_languages"] = primary == language ? language : language + ", " + primary;
+        }
         var content = new StringBuilder().AppendLine(header);
         foreach (var (key, value) in prefs)
             content.AppendLine($"user_pref({JsonSerializer.Serialize(key)}, {JsonSerializer.Serialize(value)});");
@@ -439,9 +500,47 @@ internal sealed class BrowserRuntime : IDisposable
         AtomicWrite(path, root.ToJsonString());
     }
 
+    private static void CheckDestinations()
+    {
+        static void Reject(Profile profile, string? url)
+        {
+            try { _ = Destination(profile, url); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidDataException("启动页白名单未拒绝非法地址。");
+        }
+
+        // 用独立的期望值覆盖全部浏览器，防止增加内核时意外继承其他协议。
+        (string Browser, string Page)[] cases =
+        [
+            ("Firefox", "about:addons"), ("IsletGecko", "about:addons"),
+            ("Chrome", "chrome://extensions/"), ("IsletChromium", "chrome://extensions/"),
+            ("Edge", "edge://extensions/"), ("Brave", "brave://extensions/")
+        ];
+        foreach (var (browser, page) in cases)
+        {
+            var profile = new Profile { Browser = browser, Homepage = "https://example.invalid/" };
+            if (Destination(profile, page) != page || Destination(profile, null) != profile.Homepage ||
+                Destination(profile, InspectionPage) != InspectionPage || Destination(profile, "about:blank") != "about:blank")
+                throw new InvalidDataException("启动页选择自检失败。");
+            foreach (var other in cases)
+                if (other.Page != page) Reject(profile, other.Page);
+            Reject(profile with { Homepage = page }, null);
+            Reject(profile with { Homepage = InspectionPage }, "");
+            Reject(profile, page + "?id=1");
+            Reject(profile, page + "#details");
+            Reject(profile, page + "extra/../");
+        }
+        var chrome = new Profile { Browser = "Chrome" };
+        foreach (string invalid in new[] { "chrome://settings/", "chrome://extensions.evil/", "about:config",
+            "file:///other.html", InspectionPage + "?x=1", "javascript:void(0)", "data:text/plain,test",
+            "--no-sandbox", "https://user:pass@example.invalid/", "https://example.invalid/\r\n" })
+            Reject(chrome, invalid);
+    }
+
     public async Task SelfTestAsync()
     {
         // 测试不调用 resolve 或读取代理库，所有文件均位于一次性目录。
+        CheckDestinations();
         string temp = Directory.CreateTempSubdirectory("Islet-Runtime-").FullName;
         try
         {
@@ -462,14 +561,22 @@ internal sealed class BrowserRuntime : IDisposable
             string js = Path.Combine(temp, "user.js");
             if (!firefox.ArgumentList.Contains(temp) || !File.ReadAllText(js).Contains($"http_port\", {port});"))
                 throw new InvalidDataException("Firefox 独立目录或端口自检失败。");
-            p = p with { ProxyId = "" };
-            Prepare(p, exe, temp, null, null);
-            if (!File.ReadAllText(js).Contains("http_port\", 0);")) throw new InvalidDataException("代理重置失败。");
+            p = p with { ProxyId = "", Language = "zh-CN", Theme = "light", BlockOfflineAudio = true };
+            Prepare(p with { Browser = "IsletGecko" }, exe, temp, "about:addons", null);
+            var prefs = File.ReadAllText(js);
+            if (!prefs.Contains("http_port\", 0);") || !prefs.Contains("intl.accept_languages\", \"zh-CN, zh\"") ||
+                !prefs.Contains("network.dns.disablePrefetch\", true") || !prefs.Contains("network.prefetch-next\", false") ||
+                !prefs.Contains("islet.privacy.blockOfflineAudio\", true"))
+                throw new InvalidDataException("Gecko 代理重置或隐私设置自检失败。");
             p = p with { Browser = "Edge" };
             var preferences = Path.Combine(CheckedDirectory(Path.Combine(temp, "Default")), "Preferences");
             File.WriteAllText(preferences, """{"profile":{"keep":"test"}}""");
-            var edge = Prepare(p, exe, temp, null, null);
+            var edge = Prepare(p, exe, temp, "edge://extensions/", null);
             if (!edge.ArgumentList.Contains("--user-data-dir=" + temp) ||
+                edge.ArgumentList.Last() != "edge://extensions/" || edge.ArgumentList.Contains("--disable-background-networking") ||
+                !edge.ArgumentList.Contains("--accept-lang=zh-CN,zh") ||
+                !edge.ArgumentList.Contains("--blink-settings=preferredColorScheme=1") ||
+                edge.ArgumentList.Any(arg => arg.Contains("IsletOfflineAudio")) ||
                 !File.ReadAllText(preferences).Contains("\"geolocation\":2"))
                 throw new InvalidDataException("Chromium 独立配置自检失败。");
             Prepare(p with { BlockLocation = false }, exe, temp, null, null);
@@ -477,11 +584,19 @@ internal sealed class BrowserRuntime : IDisposable
                 !File.ReadAllText(preferences).Contains("\"keep\":\"test\""))
                 throw new InvalidDataException("权限重置失败。");
 
+            var custom = p with { Browser = "IsletChromium", Theme = "dark", BlockLocation = false };
+            var enabled = Prepare(custom, exe, temp, "chrome://extensions/", null);
+            var disabled = Prepare(custom with { BlockOfflineAudio = false }, exe, temp, null, null);
+            if (enabled.ArgumentList.Count(arg => arg == "--disable-blink-features=IsletOfflineAudio") != 1 ||
+                disabled.ArgumentList.Any(arg => arg.Contains("IsletOfflineAudio")) ||
+                !enabled.ArgumentList.Contains("--blink-settings=preferredColorScheme=0"))
+                throw new InvalidDataException("IsletChromium 离线音频或主题自检失败。");
+
             if (!OperatingSystem.IsWindows()) return;
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             int actual = ((IPEndPoint)listener.LocalEndpoint).Port;
-            if (!Win32.OwnsListener(Environment.ProcessId, actual) || Win32.OwnsListener(-1, actual))
+            if (!Win32.OwnsListener(Environment.ProcessId, actual) || Win32.OwnsListener(int.MaxValue, actual))
                 throw new InvalidOperationException("本机监听进程归属自检失败。");
             // 只启动系统命令解释器，禁用 AutoRun 并保持输入管道打开，无需桌面或真实浏览器。
             var child = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))

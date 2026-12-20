@@ -8,12 +8,15 @@ namespace Islet.Windows;
 // 只封装运行器所需的 Windows 能力。没有全局钩子、输入注入或按进程名操作。
 internal static class Win32
 {
+    // 监听归属是代理启动的必要条件，只从系统目录加载网络表接口。
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("iphlpapi.dll")]
     private static extern uint GetExtendedTcpTable(nint table, ref int bytes, bool sort,
         int family, int tableClass, uint reserved);
 
     internal static bool OwnsListener(int pid, int port)
     {
+        if (pid <= 0 || port is < 1 or > 65535) return false;
         // AF_INET + TCP_TABLE_OWNER_PID_LISTENER。端口在查询和启动之间可能被抢占，
         // 单纯 Connect 成功无法证明正在提供服务的是本次启动的代理。
         int bytes = 0;
@@ -37,8 +40,15 @@ internal static class Win32
                     if ((Marshal.ReadByte(row, 8) << 8 | Marshal.ReadByte(row, 9)) != port) continue;
                     int address = Marshal.ReadInt32(row, 4);
                     if (address == 0) return false; // 不接受暴露给局域网的通配监听。
-                    if (address != 0x0100007f) continue;
-                    if (Marshal.ReadInt32(row, 20) != pid) return false;
+                    int owner = Marshal.ReadInt32(row, 20);
+                    // 同一代理若同时绑定了其他网卡也不能通过；其他程序在不同
+                    // 网卡独立使用该端口则不影响本次 127.0.0.1 的归属判断。
+                    if (address != 0x0100007f)
+                    {
+                        if (owner == pid) return false;
+                        continue;
+                    }
+                    if (owner != pid) return false;
                     found = true;
                 }
                 return found;
@@ -79,12 +89,20 @@ internal static class Win32
         // 每个浏览器和代理分别持有独立的匿名作业。管理器意外退出时，系统也会
         // 关闭最后一个句柄并回收作业内的进程，不影响同名的日常浏览器。
         var job = CreateJobObject(0, 0);
-        var limits = new Limits { Flags = 0x2000 }; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-        if (!job.IsInvalid && SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf<Limits>())
-            && AssignProcessToJobObject(job, process.SafeHandle)) return job;
-        var error = new Win32Exception(Marshal.GetLastWin32Error());
-        job.Dispose();
-        throw error;
+        try
+        {
+            var limits = new Limits { Flags = 0x2000 }; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if (job.IsInvalid || !SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf<Limits>())
+                || !AssignProcessToJobObject(job, process.SafeHandle))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            return job;
+        }
+        catch
+        {
+            // 若进程在获取 SafeHandle 时就已退出，托管异常也要释放刚创建的作业。
+            job.Dispose();
+            throw;
+        }
     }
 
     private delegate bool EnumCallback(nint window, nint state);
