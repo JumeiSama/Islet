@@ -110,6 +110,7 @@ internal sealed partial class MainWindow : Window
         App.Trace("START desktop self-test");
         await store.SelfTestAsync(); App.Trace("PASS Swift bridge, persistence, templates, batch, extension versions");
         await proxies.SelfTestAsync(); App.Trace("PASS embedded Mihomo and protected storage");
+        await proxies.TestForwardingAsync(); App.Trace("PASS Mihomo HTTP forwarding via loopback");
         await runtime.SelfTestAsync(); App.Trace("PASS Windows processes, ports, profile preferences");
         await extensions.SelfTestAsync(); App.Trace("PASS extension inventory, assignments, history and store reminders");
         await kernels.SelfTestAsync(); App.Trace("PASS kernel validation");

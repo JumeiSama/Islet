@@ -52,7 +52,21 @@ jobs:
           python -B Kernel/Windows/test_windows.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet new globaljson --sdk-version 8.0.100 --roll-forward latestFeature
-          dotnet publish Windows/Islet.csproj -c Release -r win-x64 -p:Platform=x64 -o "$PWD/out" --self-contained true
+          # dotnet publish 的文件集会漏掉部分 WinUI 资源。先在标准目录生成 PRI 和 XBF，
+          # 再将同一次自包含构建的应用资源与发布文件一起收集。
+          dotnet publish Windows/Islet.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-ChildItem Windows/bin,Windows/obj -Recurse -Include *.pri,*.xbf | ForEach-Object { Write-Host $_.FullName $_.Length }
+          $bin = (Get-ChildItem Windows/bin -Recurse -Filter 'Islet.exe' | Where-Object DirectoryName -NotMatch 'publish' | Select-Object -First 1).DirectoryName
+          if (!$bin -or !(Test-Path "$bin/publish/Islet.exe")) { throw "Missing publish directory" }
+          Copy-Item "$bin/publish" out -Recurse
+          foreach ($file in Get-ChildItem $bin -File -Include '*.pri','*.xbf' -Recurse | Where-Object DirectoryName -NotMatch 'publish') {
+            $target = Join-Path "$PWD/out" ([IO.Path]::GetRelativePath($bin,$file.FullName))
+            if (!(Test-Path $target)) {
+              New-Item -Type Directory -Path (Split-Path $target) -Force | Out-Null
+              Copy-Item $file.FullName $target
+            }
+          }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./Windows/FetchMihomo.ps1 -Destination "$PWD/out"
           ./out/mihomo.exe -v
@@ -79,7 +93,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           Get-ChildItem Islet -Include *.pri,*.xbf -Recurse | Select-Object Name,Length
-          Get-PSDrive -PSProvider FileSystem | Select-Object Name,Free
+          Get-PSDrive -PSProvider FileSystem | ForEach-Object { Write-Host $_.Name $_.Free }
           $app = Start-Process "$PWD/Islet/Islet.exe" -ArgumentList '--self-test' -PassThru
           try {
             if (!$app.WaitForExit(125000)) { throw "Timeout in Windows acceptance" }
