@@ -46,13 +46,15 @@ internal sealed partial class MainWindow
             count.Text=$"共 {cards.Children.Count} 个环境   ·   已选 {selected.Count}";
             edit.IsEnabled=selected.Count>0;
         }
+        string[] available=[];
         void Refresh() {
             var nodes=proxies.Nodes;
             string Proxy(Profile p)=>p.ProxyId==""?"系统网络":nodes.GetValueOrDefault(p.ProxyId,"节点不可用");
             var visible=store.Profiles.Where(p=>(group==null||p.Group==group) &&
                 (filter==0||runtime.Running(p.Id)==(filter==1)) &&
                 $"{p.Name} {p.Browser} {p.Group} {Proxy(p)}".Contains(search.Trim(),StringComparison.OrdinalIgnoreCase)).ToArray();
-            selected.IntersectWith(visible.Where(p=>!runtime.Running(p.Id)).Select(p=>p.Id));
+            available=visible.Where(p=>!runtime.Running(p.Id)).Select(p=>p.Id).ToArray();
+            selected.IntersectWith(available);
             cards.Children.Clear();
             all.IsChecked=selected.Count>0 && selected.Count==visible.Count(p=>!runtime.Running(p.Id));
             foreach(var p in visible) {
@@ -93,14 +95,8 @@ internal sealed partial class MainWindow
         }
         all.Click+=(_,_)=>{
             selected.Clear();
-            if(all.IsChecked==true) {
-                foreach (var card in cards.Children.OfType<Border>())
-                    if(card.Child is StackPanel row && row.Children.FirstOrDefault() is CheckBox cb && cb.IsEnabled) {
-                        cb.IsChecked=true;
-                        var name=((TextBlock)((StackPanel)row.Children[1]).Children[0]).Text;
-                        selected.Add(store.Profiles.First(p=>p.Name==name).Id);
-                    }
-            }
+            // 用筛选后稳定的环境 ID 全选，避免依赖行的视觉层级和显示名称。
+            if(all.IsChecked==true) selected.UnionWith(available);
             Refresh();
         };
         find.TextChanged+=(_,_)=>{search=find.Text;Refresh();};

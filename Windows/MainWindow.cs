@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.UI;
 using System.Diagnostics;
 using global::Windows.Graphics;
-using global::Windows.UI.Text;
+using Microsoft.UI.Text;
 
 namespace Islet.Windows;
 

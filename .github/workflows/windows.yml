@@ -84,7 +84,7 @@ jobs:
             if (Test-Path Islet/self-test.log) {Get-Content Islet/self-test.log}
             if (Test-Path Windows-acceptance.txt) {Get-Content Windows-acceptance.txt}
             if (!$app.HasExited) { Stop-Process -Id $app.Id }
-            Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-4)} -ErrorAction SilentlyContinue | Where-Object Message -match 'Islet.exe' | Select-Object -First 3 -ExpandProperty Message
+            if ($app.HasExited -and $app.ExitCode -ne 0) { Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-4)} -ErrorAction SilentlyContinue | Where-Object Message -match 'Islet.exe' | Select-Object -First 3 -ExpandProperty Message }
           }
           7z a -tzip -mx=5 Islet-Windows-x64.zip Islet | Out-Null
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
