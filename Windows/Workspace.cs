@@ -136,8 +136,13 @@ internal sealed class Workspace
         var p = new Profile {Name="测试模板",Browser="Edge",Group="示例",ProxyId="unshared",BlockWebGL=true,BlockCanvas=true,BlockPrompts=true};
         await SaveTemplate(p);
         if (Templates.Single().ProxyId!="") throw new Exception("Template proxy isolation");
+        // 初始工作区应维持原状，只有按模板新增的三个环境继承限制。
+        // 按 ID 区分两组，防止因为列表排序变化而漏掉越界修改。
+        var original = Profiles.Single();
         await Change("batch",Templates[0],count:3);
-        if (new Workspace().Profiles.Any(item=>!item.BlockCanvas || !item.BlockPrompts))
+        var saved = new Workspace().Profiles;
+        if (saved.Length != 4 || saved.Single(item=>item.Id==original.Id) != original ||
+            saved.Where(item=>item.Id!=original.Id).Any(item=>!item.BlockCanvas || !item.BlockPrompts))
             throw new Exception("Template privacy round trip");
         var ids=Profiles.Take(2).Select(i=>i.Id).ToArray();
         await Change("edit",p with { Group="已修改" },ids,["group"]);
