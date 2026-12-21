@@ -31,6 +31,12 @@ struct Tests {
             let storage = Storage(root:dir)
             try storage.prepare(dir)
             defer { try? FileManager.default.removeItem(at:dir) }
+            try await profileOpsTests(Storage(root:dir.appendingPathComponent("profileOps")))
+            try await proxyToolsTests(Storage(root:dir.appendingPathComponent("proxyTools")))
+            try await vaultTests(Storage(root:dir.appendingPathComponent("vault")))
+            try await windowToolsTests(Storage(root:dir.appendingPathComponent("windowTools")))
+            try await sheetsTests(Storage(root:dir.appendingPathComponent("sheets")))
+            try await addonToolsTests(Storage(root:dir.appendingPathComponent("addonTools")))
             try await workspaceTests(Storage(root:dir.appendingPathComponent("Workspace")))
             try managementTests(Storage(root:dir.appendingPathComponent("Management")))
             try regionTests()
@@ -168,6 +174,15 @@ struct Tests {
         let runtime = managed.root.appendingPathComponent("Runtime")
         try check(try FileManager.default.contentsOfDirectory(atPath:runtime.path).isEmpty, "代理检测残留目录")
         print("PASS: 本机 HTTP 204 代理检测与临时进程清理")
+        // 在进程已开始监听时主动取消调用方，覆盖取消路径。只验证本次创建的进程与目录。
+        let transient = try await CoreProcess.start(binary:exe,root:managed,node:nodes[0].raw)
+        await Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            await transient.stop()
+        }.value
+        try check(!transient.process.isRunning && !FileManager.default.fileExists(atPath:transient.directory.path),
+                  "取消任务后临时 Mihomo 进程或目录未回收")
+        print("PASS: 调用任务取消后等待临时代理退出并清理目录")
         let profile = Profile(name:"managed",proxy:nodes[0].id,homepage:"http://islet.invalid/check",disableWebGL:true)
         try manager.save(profile)
         await manager.start(profile)

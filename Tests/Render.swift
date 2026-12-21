@@ -74,7 +74,7 @@ struct Render {
             try record(EditProfile(store:store,profile:library.profiles[1]),
                        NSSize(width:610,height:630),".build/editor\(suffix).png")
             try record(BatchEditor(store:store).background(Color.surface),
-                       NSSize(width:560,height:530),".build/batch\(suffix).png")
+                       NSSize(width:610,height:620),".build/batch\(suffix).png")
             try record(EditProfile(store:store,profile:library.profiles[1],section:3),
                        NSSize(width:610,height:630),".build/network\(suffix).png")
             try record(RootView(store:store),NSSize(width:1000,height:620),".build/compact\(suffix).png")
@@ -97,6 +97,10 @@ struct Render {
                    NSSize(width:1000,height:620),".build/theme-settings.png")
         try record(RootView(store:store,page:.addons),NSSize(width:1120,height:710),".build/addons.png")
         try record(RootView(store:store,page:.windows),NSSize(width:1120,height:710),".build/windows.png")
+        // 验收新增工具均使用同一个临时资料库，不读取或清理实际用户数据。
+        for item in [WorkspacePanel.sheets,.disk,.service,.recycle,.addons,.windows,.proxies,.vault] {
+            try record(item.panel(store).background(Color.surface),NSSize(width:940,height:670),".build/tool-\(item.rawValue).png")
+        }
         var sampleProfile = library.profiles[1]
         sampleProfile.fingerprint = Fingerprint(scale:"1.5",theme:.light,blocked:Protection.basic)
         for (index,file) in ["basic","parameters","protection"].enumerated() {

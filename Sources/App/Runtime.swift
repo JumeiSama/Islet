@@ -99,7 +99,9 @@ final class CoreProcess {
     }
 
     func stop() async {
-        await stopOwned(process)
+        // 取消测速或关闭预览不能缩短清理等待时间。取消中的 Task.sleep 会立刻抛错，
+        // 因此统一在独立任务中等待子进程确实退出，之后才移除它占用的临时目录。
+        await Task { await stopOwned(process) }.value
         if !process.isRunning { try? FileManager.default.removeItem(at:directory) }
     }
 }
@@ -135,6 +137,9 @@ final class Store: ObservableObject {
     @Published private(set) var states: [UUID:String] = [:]
     @Published var error: String?
     @Published var notice: String?
+    // 地区预览也会启动临时代理，关闭编辑器后仍可能处于异步退出阶段。
+    // 使用计数而非布尔标记，让重开编辑器或退出应用时能等待所有临时进程退出。
+    var pendingRegionPreviews = 0
     @Published private(set) var checking: UUID?
     @Published private(set) var latency: [UUID:Int] = [:]
     @Published private(set) var regions: [UUID:ProxyRegion] = [:]
@@ -143,7 +148,7 @@ final class Store: ObservableObject {
     private var testJob: Task<KernelReadings,Error>?
 
     func runKernelTest(_ profile:Profile) async throws -> KernelReadings {
-        guard testing == nil, !closing else { throw Problem("请等待当前内核测试结束。") }
+        guard testing == nil, !maintenance.contains(profile.id), !closing else { throw Problem("请等待当前内核测试结束。") }
         testing = profile.id
         let input = profile.kernelSettings
         let job = Task { try await KernelQA.measure(input) }
@@ -161,6 +166,9 @@ final class Store: ObservableObject {
     let landing: URL
     var ready: Bool { FileManager.default.isExecutableFile(atPath:binary.path) }
     @Published var updating:Browser?
+    @Published var maintenance = Set<UUID>()
+    @Published var batch: RunBatch?
+    let localService = LocalService()
     var closing = false
 
     init(storage: Storage = .standard, binary: URL? = nil, landing: URL? = nil) throws {
@@ -180,9 +188,9 @@ final class Store: ObservableObject {
     func useTestKey(_ key: SymmetricKey) { keyCache = key }
     func simulateCoreExit(_ id: UUID) { sessions[id]?.core?.process.terminate() }
     #endif
-    private func key() throws -> SymmetricKey {
+    func key() throws -> SymmetricKey {
         if let keyCache { return keyCache }
-        let value = try Vault.key(create:library.nodes.isEmpty)
+        let value = try Vault.key(create:library.nodes.isEmpty && proxyConfig.sources.isEmpty)
         keyCache = value
         return value
     }
@@ -193,8 +201,10 @@ final class Store: ObservableObject {
         library = copy
     }
     func save(_ profile: Profile) throws {
-        guard states[profile.id] == nil else { throw Problem("请先停止环境。") }
+        guard states[profile.id] == nil, testing != profile.id, !maintenance.contains(profile.id),
+              library.recycled?.contains(where:{ $0.id == profile.id }) != true else { throw Problem("请先停止环境。") }
         try profile.validate()
+        if profile.kernelPin != nil { _ = try resolveBrowser(profile) }
         if profile.proxy != nil && library.node(profile.proxy) == nil { throw Problem("节点已不存在，请重新选择。") }
         try update { lib in
             if let i = lib.profiles.firstIndex(where: { $0.id == profile.id }) {
@@ -210,48 +220,35 @@ final class Store: ObservableObject {
             } else { lib.profiles.insert(profile,at:0) }
         }
     }
-    func remove(_ profile: Profile) throws {
-        guard states[profile.id] == nil else { throw Problem("请先停止环境。") }
-        let dir = storage.browserData(profile.id)
-        try ensureUnused(dir)
-        if profile.browser.isGecko { try FirefoxPrivacy.ensureUnlocked(dir) }
-        // 用户确认后移入系统废纸篓，不递归永久擦除浏览器资料。
-        var trashed: NSURL?
-        if FileManager.default.fileExists(atPath:dir.path) {
-            try FileManager.default.trashItem(at:dir,resultingItemURL:&trashed)
-        }
-        do { try update { lib in
-            lib.profiles.removeAll { $0.id == profile.id }
-            lib.deployments = lib.deployments?.compactMap { old in
-                var item = old
-                item.targets.remove(profile.id); item.pending.remove(profile.id)
-                return item.targets.isEmpty ? nil : item
-            }
-        } }
-        catch {
-            if let trashed { try? FileManager.default.moveItem(at:trashed as URL,to:dir) }
-            throw error
-        }
-    }
+    func forgetLatency(_ id:UUID) { latency[id] = nil }
     func removeNode(_ id: UUID) throws {
         guard checking != id else { throw Problem("请等待节点检测结束。") }
         try update { try $0.removeNode(id) }
         latency[id] = nil
     }
 
-    func checkProxy(_ id:UUID) async {
+    func checkProxy(_ id:UUID, batchMode:Bool = false) async {
         guard !closing, checking == nil, let node = library.node(id) else { return }
         checking = id
         latency[id] = nil
         notice = nil
-        defer { checking = nil }
+        defer {
+            checking = nil
+            // 失败只留空耗时，不保存代理地址、错误正文或令牌。批量测试结束统一写入，
+            // 避免数千个节点每测一次都重写整个索引。
+            if !batchMode && !closing && !Task.isCancelled {
+                recordHealth([id:ProxySample(milliseconds:latency[id])])
+            }
+        }
         do {
             guard ready else { throw Problem("找不到内置 Mihomo。") }
             let core = try await CoreProcess.start(binary:binary,root:storage,node:node.plaintext(key()))
             // 将清理置于异步调用之后的两条路径上，确保失败和退出都能回收监听端口。
             do {
+                try Task.checkCancellation()
                 guard !closing, core.active else { throw Problem("代理检测已停止。") }
                 let time = try await ProxyCheck.request(port:core.port)
+                try Task.checkCancellation()
                 guard core.active else { throw Problem("检测时内核意外退出。") }
                 latency[id] = time
                 notice = "「\(node.name)」连接成功，HTTP 204 请求耗时 \(time) ms。"
@@ -260,7 +257,7 @@ final class Store: ObservableObject {
                 await core.stop()
                 throw error
             }
-        } catch { if !closing { self.error = error.localizedDescription } }
+        } catch { if !closing && !batchMode && !Task.isCancelled { self.error = error.localizedDescription } }
     }
     func add(_ nodes: [Candidate]) throws {
         let secret = try key()
@@ -268,7 +265,7 @@ final class Store: ObservableObject {
         try update { count = try $0.add(nodes,key:secret) }
         notice = "已添加 \(count) 个节点，跳过 \(nodes.count-count) 个重复项。"
     }
-    private func ensureUnused(_ dir: URL) throws {
+    func ensureUnused(_ dir: URL) throws {
         let lock = dir.appendingPathComponent("SingletonLock")
         // 管理器意外退出后，Chrome 可能仍运行。不要把新的 URL 发送给旧进程或删除其目录。
         if let target = try? FileManager.default.destinationOfSymbolicLink(atPath:lock.path),
@@ -277,26 +274,26 @@ final class Store: ObservableObject {
             throw Problem("数据目录已被占用，请先关闭上次启动的浏览器。")
         }
     }
-    func synchronizeSize(_ source:UUID, to targets:Set<UUID>) throws -> Int {
-        func pid(_ id:UUID) throws -> pid_t {
-            guard states[id] == "运行中", let process = sessions[id]?.browser, process.isRunning else {
-                throw Problem("窗口已关闭，请重新选择。")
-            }
-            return process.processIdentifier
+    func windowPID(_ id:UUID) throws -> pid_t {
+        guard states[id] == "运行中", let process = sessions[id]?.browser, process.isRunning else {
+            throw Problem("窗口已关闭，请重新选择。")
         }
-        guard !targets.isEmpty, !targets.contains(source) else { throw Problem("请选择不同的源窗口与目标窗口。") }
-        return try WindowSizing.copy(source:pid(source),targets:targets.map(pid))
+        return process.processIdentifier
     }
-    func start(_ selection: Profile, inspect: Bool = false, addon:AddonPage? = nil) async {
+    func synchronizeSize(_ source:UUID, to targets:Set<UUID>) throws -> Int {
+        guard !targets.isEmpty, !targets.contains(source) else { throw Problem("请选择不同的源窗口与目标窗口。") }
+        return try WindowSizing.copy(source:windowPID(source),targets:targets.map(windowPID))
+    }
+    func start(_ selection: Profile, inspect: Bool = false, addon:AddonPage? = nil, reportError:Bool = true) async {
         let id = selection.id
         // 任务创建与执行之间数据可能刚更新过；始终以库中最新的绑定启动，不复用旧快照。
-        guard !closing, sessions[id] == nil, let profile = library.profiles.first(where:{ $0.id == id }) else { return }
+        guard !closing, sessions[id] == nil, !maintenance.contains(id), testing != id, let profile = library.profiles.first(where:{ $0.id == id }) else { return }
         let s = Session()
         sessions[id] = s
         states[id] = "启动中"
         do {
             try profile.validate()
-            guard let chrome = binaryFor(profile.browser) else { throw Problem("未找到 \(profile.browser.rawValue)，请先安装或更换浏览器。") }
+            guard let chrome = try resolveBrowser(profile) else { throw Problem("未找到 \(profile.browser.rawValue)，请先安装或更换浏览器。") }
             let dir = storage.browserData(id)
             try storage.prepare(dir)
             try ensureUnused(dir)
@@ -368,14 +365,17 @@ final class Store: ObservableObject {
                 notice = "「\(profile.name)」已按代理地区启动 · " + matches.joined(separator:" · ")
             }
             try update { lib in
-                if let i = lib.profiles.firstIndex(where: { $0.id == id }) { lib.profiles[i].updated = Date() }
+                if let i = lib.profiles.firstIndex(where: { $0.id == id }) { lib.profiles[i].updated = Date()
+                    let count = lib.profiles[i].launchCount ?? 0
+                    lib.profiles[i].launchCount = count < Int.max ? count + 1 : count
+                }
                 if !inspect && addon == nil && profile.browser.isGecko, var rules = lib.deployments {
                     for index in rules.indices { rules[index].pending.remove(id) }
                     lib.deployments = rules
                 }
             }
         } catch {
-            if !s.stopping && !closing { self.error = error.localizedDescription }
+            if reportError && !s.stopping && !closing { self.error = error.localizedDescription }
             s.launching = false
             await stop(id)
         }
@@ -394,9 +394,11 @@ final class Store: ObservableObject {
     }
     func shutdown() async {
         closing = true
+        localService.stop()
+        batch?.cancelled = true
         cancelKernelTest()
         for id in Array(sessions.keys) { Task { await self.stop(id) } }
-        while !sessions.isEmpty || checking != nil || testing != nil { try? await Task.sleep(nanoseconds:50_000_000) }
+        while !sessions.isEmpty || pendingRegionPreviews > 0 || !maintenance.isEmpty || checking != nil || testing != nil { try? await Task.sleep(nanoseconds:50_000_000) }
     }
     func focus(_ id: UUID) {
         guard let session = sessions[id], session.browser.isRunning else { return }

@@ -17,6 +17,10 @@ struct EnvironmentTemplate:Identifiable,Codable {
         value.id = UUID()
         value.name = name
         value.updated = nil
+        value.launchCount = nil
+        value.note = nil
+        value.tags = nil
+        value.kernelPin = nil
         value.kernelTest = nil
         value.experiment = nil
         value.proxy = nil
@@ -57,6 +61,8 @@ extension Store {
         var value = item.settings
         // 只替换偏好。目标的身份、节点、地区开关和本地测试输入保持原状。
         value.id = current.id; value.name = current.name; value.updated = current.updated
+        value.tags = current.tags; value.note = current.note
+        value.launchCount = current.launchCount; value.kernelPin = current.kernelPin
         value.proxy = current.proxy; value.autoTimezone = current.autoTimezone
         value.autoLanguage = current.autoLanguage; value.showCoordinates = current.showCoordinates
         value.experiment = current.experiment; value.kernelTest = current.kernelTest

@@ -164,6 +164,15 @@ struct RootView: View {
     @State private var creatingTemplate:Profile?
     @State private var editorTab = 0
     @State private var batching = false
+    @State private var panel:WorkspacePanel?
+    @State private var browserFilter:Browser?
+    @State private var tagFilter:String?
+    @State private var networkFilter = 0
+    @State private var sortOrder = 0
+    @State private var recycleSelection = false
+    @AppStorage("profiles.showNetwork") private var showNetwork = true
+    @AppStorage("profiles.showBrowser") private var showBrowser = true
+    @AppStorage("profiles.subtitle") private var subtitle = 0
     @State private var importing = false
     @State private var deleteProfile: Profile?
     @State private var deleteNode: SavedNode?
@@ -213,7 +222,15 @@ struct RootView: View {
             EditProfile(store:store,profile:p,section:editorTab)
         }
         .sheet(item:$creatingTemplate) { p in TemplateForm(store:store,source:p,name:p.name) }
-        .sheet(isPresented:$batching) { BatchEditor(store:store,selected:selection) }
+        .sheet(item:$panel) { item in item.panel(store) }
+        .alert("将所选环境移入回收站？",isPresented:$recycleSelection) {
+            Button("取消",role:.cancel) {}
+            Button("移入回收站",role:.destructive) {
+                do { try store.recycle(selection); selection.removeAll() }
+                catch { store.error = error.localizedDescription }
+            }
+        } message: { Text("将保留所选环境的配置和浏览数据，可在「工具 → 回收站」恢复。") }
+        .sheet(isPresented:$batching) { BatchEditor(store:store,selected:editableSelection) }
         .sheet(isPresented:$importing) { ImportView(store:store) }
         .alert("未完成操作",isPresented:Binding(get:{ store.error != nil },set:{ if !$0 { store.error = nil } })) {
             Button("知道了") { store.error = nil }
@@ -221,8 +238,8 @@ struct RootView: View {
         .alert("移除这个环境？",isPresented:Binding(get:{ deleteProfile != nil },set:{ if !$0 { deleteProfile = nil } }),
                presenting:deleteProfile) { item in
             Button("取消",role:.cancel) {}
-            Button("移到废纸篓",role:.destructive) { do { try store.remove(item) } catch { store.error = error.localizedDescription } }
-        } message: { item in Text("「\(item.name)」的浏览器目录（含 Cookie 和历史记录）将移到废纸篓。") }
+            Button("移到回收站",role:.destructive) { do { try store.remove(item) } catch { store.error = error.localizedDescription } }
+        } message: { item in Text("「\(item.name)」的配置和浏览器目录将保留，可从工具菜单中的回收站恢复。") }
         .alert("删除代理节点？",isPresented:Binding(get:{ deleteNode != nil },set:{ if !$0 { deleteNode = nil } }),
                presenting:deleteNode) { item in
             Button("取消",role:.cancel) {}
@@ -345,14 +362,64 @@ struct RootView: View {
             }
             Spacer()
             if page == .profiles {
+                toolsMenu
                 Button { batching = true } label: {
-                    Label(selection.isEmpty ? "批量管理" : "修改所选 (\(selection.count))",systemImage:"square.stack")
+                    Label(editableSelection.isEmpty ? "批量管理" : "修改所选 (\(editableSelection.count))",systemImage:"square.stack")
                 }.buttonStyle(ActionStyle(primary:false)).fixedSize()
                 Button { editing = Profile(group:group ?? "") } label: { Label("新建环境",systemImage:"plus") }.buttonStyle(ActionStyle()).fixedSize().keyboardShortcut("n")
+            } else if page == .windows {
+                Button("排列与联动…") { panel = .windows }.buttonStyle(ActionStyle())
+            } else if page == .addons {
+                Button("版本与权限…") { panel = .addons }.buttonStyle(ActionStyle())
             } else if page == .proxies {
+                Button("订阅与维护…") { panel = .proxies }.buttonStyle(ActionStyle(primary:false))
                 Button { importing = true } label: { Label("导入代理",systemImage:"square.and.arrow.down") }.buttonStyle(ActionStyle())
             }
         }
+    }
+    private var editableSelection:Set<UUID> {
+        selection.filter { store.states[$0] == nil && store.testing != $0 && !store.maintenance.contains($0) }
+    }
+    private var toolsMenu:some View {
+        Menu {
+            Button { panel = .sheets } label: { Label("表格导入与导出…",systemImage:"tablecells") }
+            Button { panel = .vault } label: { Label("备份、快照与缓存…",systemImage:"externaldrive") }
+            Button { panel = .disk } label: { Label("空间统计与批量清理…",systemImage:"internaldrive") }
+            Button { panel = .recycle } label: { Label("回收站（\(store.library.recycled?.count ?? 0)）",systemImage:"trash") }
+            Divider()
+            Button { panel = .service } label: { Label("本机 API…",systemImage:"network") }
+            Button("最近批量任务…") { panel = .tasks }.disabled(store.batch == nil)
+        } label: { Label("工具",systemImage:"wrench.and.screwdriver") }.fixedSize()
+    }
+    private var filterMenu:some View {
+        Menu {
+            Picker("浏览器",selection:$browserFilter) {
+                Text("全部浏览器").tag(nil as Browser?)
+                ForEach(Browser.allCases,id:\.self) { b in Text(b.rawValue).tag(Optional(b)) }
+            }
+            Picker("网络出口",selection:$networkFilter) {
+                Text("全部网络").tag(0); Text("已绑定代理").tag(1); Text("系统网络").tag(2)
+            }
+            Picker("标签",selection:$tagFilter) {
+                Text("全部标签").tag(nil as String?)
+                ForEach(Set(store.library.profiles.flatMap { $0.tags ?? [] }).sorted(),id:\.self) { tag in
+                    Text(tag).tag(Optional(tag))
+                }
+            }
+            Picker("排序",selection:$sortOrder) {
+                Text("默认顺序").tag(0); Text("名称").tag(1); Text("最近启动").tag(2); Text("启动次数").tag(3)
+            }
+            Menu("显示列") {
+                Toggle("浏览器与指纹",isOn:$showBrowser)
+                Toggle("网络出口",isOn:$showNetwork)
+                Picker("名称下方",selection:$subtitle) {
+                    Text("分组与标签").tag(0); Text("备注").tag(1); Text("启动记录").tag(2)
+                }
+            }
+            Button("重置筛选与排序") { browserFilter = nil; networkFilter = 0; tagFilter = nil; sortOrder = 0; filtering = 0; search = "" }
+        } label: {
+            Label(browserFilter != nil || networkFilter != 0 || tagFilter != nil || sortOrder != 0 ? "已筛选 / 排序" : "筛选",systemImage:"line.3.horizontal.decrease")
+        }.fixedSize()
     }
     private func notice(_ text: String) -> some View {
         HStack {
@@ -366,7 +433,7 @@ struct RootView: View {
             Button { searching = true } label: {
                 Image(systemName:"magnifyingglass").foregroundStyle(Color.secondaryInk)
             }.buttonStyle(QuietPress()).keyboardShortcut("f").accessibilityLabel("搜索")
-            TextField(page == .profiles ? "搜索环境、分组或代理" : "搜索名称、协议或服务器",text:$search).textFieldStyle(.plain).focused($searching)
+            TextField(page == .profiles ? "搜索环境、标签、备注或代理" : "搜索名称、协议或服务器",text:$search).textFieldStyle(.plain).focused($searching)
             if !search.isEmpty {
                 Button { search = "" } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(QuietPress()).accessibilityLabel("清除搜索")
             }
@@ -379,10 +446,20 @@ struct RootView: View {
     // 先按组和搜索过滤，再从同一份结果计算三个计数，避免筛选后数字与行数对不上。
     private var scoped:[Profile] {
         let names = Dictionary(store.library.nodes.map { ($0.id,$0.name) },uniquingKeysWith:{ first,_ in first })
-        return store.library.profiles.filter { p in
+        let filtered = store.library.profiles.filter { p in
             guard group == nil || group == p.group else { return false }
-            return search.isEmpty || [p.name,p.group,p.browser.rawValue,p.proxy.flatMap { names[$0] } ?? "系统网络"]
+            guard browserFilter == nil || p.browser == browserFilter,
+                  networkFilter == 0 || (networkFilter == 1) == (p.proxy != nil),
+                  tagFilter.map({ p.tags?.contains($0) == true }) ?? true else { return false }
+            let values = [p.name,p.group,p.browser.rawValue,p.note ?? "",p.proxy.flatMap { names[$0] } ?? "系统网络"] + (p.tags ?? [])
+            return search.isEmpty || values
                 .contains { $0.localizedCaseInsensitiveContains(search) }
+        }
+        switch sortOrder {
+        case 1: return filtered.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case 2: return filtered.sorted { ($0.updated ?? .distantPast) > ($1.updated ?? .distantPast) }
+        case 3: return filtered.sorted { ($0.launchCount ?? 0) > ($1.launchCount ?? 0) }
+        default: return filtered
         }
     }
     private func statusFilter(_ counts:[Int]) -> some View {
@@ -394,23 +471,24 @@ struct RootView: View {
         let results = scoped
         let active = results.filter { store.states[$0.id] != nil }.count
         let rows = results.filter { filtering == 0 || (filtering == 1) == (store.states[$0.id] != nil) }
-        // 批量修改只接受已停止的环境。搜索范围或状态变化时移除隐藏项，防止误改。
-        let editable = Set(rows.filter { store.states[$0.id] == nil && store.testing != $0.id }.map(\.id))
+        // 允许选中运行中的环境进行停止。修改和回收仅针对闲置环境，隐藏的选择立即移除。
+        let editable = Set(rows.filter { !store.maintenance.contains($0.id) && store.testing != $0.id }.map(\.id))
         return VStack(spacing:15) {
             HStack {
                 statusFilter([results.count,active,results.count-active])
+                filterMenu
                 Spacer()
                 searchBar
             }
             VStack(spacing:0) {
                 HStack(spacing:10) {
-                    Toggle("全选可修改的环境",isOn:Binding(get:{ !editable.isEmpty && editable.isSubset(of:selection) },
+                    Toggle("全选可操作的环境",isOn:Binding(get:{ !editable.isEmpty && editable.isSubset(of:selection) },
                         set:{ selection = $0 ? editable : [] }))
                         .labelsHidden().toggleStyle(.checkbox).frame(width:18).disabled(editable.isEmpty)
-                        .help("全选当前列表中已停止的环境")
+                        .help("全选当前列表中的可用环境")
                     Text("环境名称 / 分组").frame(maxWidth:.infinity,alignment:.leading)
-                    Text("浏览器与指纹").frame(width:132,alignment:.leading)
-                    Text("网络出口").frame(width:138,alignment:.leading)
+                    if showBrowser { Text("浏览器与指纹").frame(width:132,alignment:.leading) }
+                    if showNetwork { Text("网络出口").frame(width:138,alignment:.leading) }
                     Text("状态").frame(width:83,alignment:.leading)
                     Text("操作").frame(width:114,alignment:.leading)
                 }.tableHeading(theme.heading)
@@ -431,10 +509,13 @@ struct RootView: View {
                 Text(selection.isEmpty ? "共 \(rows.count) 个环境" : "已选 \(selection.count) 个环境")
                     .foregroundStyle(Color.secondaryInk)
                 if !selection.isEmpty {
+                    selectionControls
                     Button("清空选择") { selection.removeAll() }.buttonStyle(.link)
                 }
                 Spacer()
-                if !store.states.isEmpty {
+                if let task = store.batch, !task.finished {
+                    Button("进度 \(task.completed)/\(task.ids.count)") { panel = .tasks }.buttonStyle(.link)
+                } else if !store.states.isEmpty {
                     Button("停止全部环境") {
                         for id in Array(store.states.keys) { Task { await store.stop(id) } }
                     }.buttonStyle(QuietPress()).foregroundStyle(Color.sea)
@@ -444,6 +525,20 @@ struct RootView: View {
                 }
             }.font(.system(size:12))
         }.onChange(of:editable) { _,ids in selection.formIntersection(ids) }
+    }
+    private var selectionControls:some View {
+        let stopped = editableSelection
+        let running = selection.intersection(store.states.keys)
+        return HStack {
+            Button("启动所选") { Task { await store.runBatch(stopped,start:true) } }.disabled(stopped.isEmpty)
+            Button("停止所选") { Task { await store.runBatch(running,start:false) } }.disabled(running.isEmpty)
+            Button("移入回收站") { recycleSelection = true }.disabled(stopped != selection)
+        }.disabled(store.batch?.finished == false)
+    }
+    private func secondaryText(_ p:Profile) -> String {
+        if subtitle == 1 { return p.note?.isEmpty == false ? p.note! : "无备注" }
+        if subtitle == 2 { return (p.updated?.formatted() ?? "尚未启动") + " · \(p.launchCount ?? 0) 次" }
+        return ([p.group.isEmpty ? "未分组" : p.group] + (p.tags ?? []).map { "#" + $0 }).joined(separator:" · ")
     }
     private func profileRow(_ p: Profile) -> some View {
         let state = store.states[p.id]
@@ -458,16 +553,16 @@ struct RootView: View {
             Toggle("选择\(p.name)",isOn:Binding(get:{ selection.contains(p.id) },set:{ isOn in
                 if isOn { selection.insert(p.id) } else { selection.remove(p.id) }
             })).labelsHidden().toggleStyle(.checkbox).frame(width:18)
-                .disabled(state != nil || store.testing == p.id).help("选择已停止的环境进行批量修改")
+                .disabled(store.testing == p.id || store.maintenance.contains(p.id)).help("选择环境进行批量操作")
             HStack(spacing:10) {
                 ProfileBadge(id:p.id,motif:theme.motif)
-                twoLines(p.name, p.group.isEmpty ? "未分组" : p.group)
+                twoLines(p.name, secondaryText(p))
             }.frame(maxWidth:.infinity,alignment:.leading)
-            twoLines(p.browser == .firefoxDev ? "Firefox Dev" : p.browser.rawValue, detail)
-                .frame(width:132,alignment:.leading)
-            twoLines(node?.name ?? (p.proxy == nil ? "系统网络" : "节点缺失"),
+            if showBrowser { twoLines(p.browser == .firefoxDev ? "Firefox Dev" : p.browser.rawValue, p.kernelPin == nil ? detail : "已锁定 · " + detail)
+                .frame(width:132,alignment:.leading) }
+            if showNetwork { twoLines(node?.name ?? (p.proxy == nil ? "系统网络" : "节点缺失"),
                      region?.coordinates ?? store.port(p.id).map { "127.0.0.1:\($0)" } ?? node?.kind.uppercased() ?? "未指定代理")
-                .frame(width:138,alignment:.leading).help(region?.coordinates.map { "估算纬度、经度 " + $0 } ?? "网络出口")
+                .frame(width:138,alignment:.leading).help(region?.coordinates.map { "估算纬度、经度 " + $0 } ?? "网络出口") }
             HStack(spacing:6) {
                 Circle().fill(state == nil ? Color.secondaryInk.opacity(0.55) : .online).frame(width:7,height:7)
                 Text(state ?? "未启动").font(.system(size:12))
@@ -491,7 +586,7 @@ struct RootView: View {
                     Button("存为模板…") { creatingTemplate = p }
                     Button("复制配置（不复制数据）") {
                         var copy = p
-                        copy.id = UUID(); copy.name += " 副本"; copy.updated = nil
+                        copy.id = UUID(); copy.name += " 副本"; copy.updated = nil; copy.launchCount = nil
                         editing = copy
                     }
                     Button("显示数据目录") {
@@ -631,7 +726,7 @@ struct RootView: View {
                     }
                 }
                 Divider()
-                Text("Islet  0.8.1  ·  Mihomo  1.19.35").fontWeight(.semibold)
+                Text("Islet  0.9.0  ·  Mihomo  1.19.35").fontWeight(.semibold)
                 Label(KernelQA.available ? "Gecko QA 内核已就绪，可在环境中运行本机测试" : "未检测到 Gecko-QA 文件夹",
                       systemImage:KernelQA.available ? "checkmark.circle" : "exclamationmark.circle")
                     .foregroundStyle(KernelQA.available ? Color.sea : Color.secondaryInk)

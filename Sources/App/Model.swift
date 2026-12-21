@@ -73,6 +73,16 @@ struct Profile: Identifiable, Codable, Equatable {
     var size = ""
     var disableWebGL: Bool?
     var updated: Date?
+    // 可选字段使 0.8 资料库直接解码。内核固定项只保存内置标识或已验证的摘要，绝不接收外部路径。
+    var tags: [String]?
+    var note: String?
+    var launchCount: Int?
+    var kernelPin: String?
+    static func parseTags(_ text:String) -> [String] {
+        var seen = Set<String>()
+        return text.components(separatedBy:CharacterSet(charactersIn:",，;；、"))
+            .map { $0.trimmed }.filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+    }
     var fingerprintOptions: Fingerprint?
     // 可选字段保证旧版 JSON 无需迁移。未显式启用时不发起任何 IP 地区查询。
     var gecko: FirefoxPrivacy?
@@ -95,6 +105,14 @@ struct Profile: Identifiable, Codable, Equatable {
     static let sizes = ["1280x800", "1366x768", "1440x900", "1536x960", "1600x900", "1920x1080"]
     static let languages = ["zh-CN","zh-TW","en-US","en-GB","ja-JP","ko-KR","de-DE","fr-FR","es-ES","pt-BR","it-IT","ru-RU"]
     func validate() throws {
+        let labels = tags ?? []
+        guard labels.count <= 12, labels.allSatisfy({ (1...24).contains($0.trimmed.count) && $0.rangeOfCharacter(from:.controlCharacters) == nil }),
+              (note?.count ?? 0) <= 500 else { throw Problem("最多 12 个标签，每个不超过 24 字。备注最多 500 字。") }
+        if let kernelPin {
+            guard KernelFeed.browsers.contains(browser),
+                  kernelPin == "bundled" || kernelPin.range(of:#"\A[a-f0-9]{64}\z"#,options:.regularExpression) != nil
+            else { throw Problem("请重新选择该浏览器的内核版本。") }
+        }
         try fingerprint.validate()
         try experiment?.validate()
         _ = try kernelTest?.normalized.validatedMiB()
@@ -193,6 +211,9 @@ enum Vault {
 struct Library: Codable {
     var profiles = [Profile(name:"本地工作区", group:"默认分组")]
     var nodes: [SavedNode] = []
+    var recycled: [RecycledProfile]?
+    var proxyTools: ProxyToolsConfig?
+    var addonTools: AddonToolsConfig?
     // 扩展收藏仅含名称、商店标识和引擎类型。可选字段兼容旧资料库，
     // 浏览器本身仍负责安装授权和更新，不把扩展代码存进用户索引。
     var addonBookmarks: [AddonBookmark]?
@@ -214,10 +235,14 @@ struct Library: Codable {
         return fresh.count
     }
     mutating func removeNode(_ id: UUID) throws {
+        guard recycled?.contains(where:{ $0.profile.proxy == id }) != true else {
+            throw Problem("回收站内还有环境使用此节点，请先恢复环境并改绑，或清除该回收项。")
+        }
         guard !profiles.contains(where: { $0.proxy == id }) else {
             throw Problem("此节点仍绑定了环境，请先在环境中解除绑定。")
         }
         nodes.removeAll { $0.id == id }
+        proxyTools?.prune(nodes)
     }
 }
 
@@ -237,7 +262,8 @@ struct Storage {
         guard FileManager.default.fileExists(atPath:index.path) else { return Library() }
         let data = try Data(contentsOf:index)
         let library = try JSONDecoder().decode(Library.self,from:data)
-        guard Set(library.profiles.map(\.id)).count == library.profiles.count,
+        let allIDs = library.profiles.map(\.id) + (library.recycled ?? []).map(\.id)
+        guard Set(allIDs).count == allIDs.count,
               Set(library.nodes.map(\.id)).count == library.nodes.count else {
             throw Problem("资料库含重复标识，请恢复备份。")
         }

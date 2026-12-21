@@ -16,6 +16,13 @@ struct BatchEditor: View {
     @State private var changeGroup = false
     @State private var changeHome = false
     @State private var changeSize = false
+    @State private var rename = false
+    @State private var changeTags = false
+    @State private var changeNote = false
+    @State private var changeProxy = false
+    @State private var tags = ""
+    @State private var note = ""
+    @State private var proxy: UUID?
     @State private var selection = Set<UUID>()
     @State private var search = ""
     @State private var error = ""
@@ -30,7 +37,7 @@ struct BatchEditor: View {
     }
     private var choices:[Profile] {
         store.library.profiles.filter {
-            store.states[$0.id] == nil && store.testing != $0.id &&
+            store.states[$0.id] == nil && store.testing != $0.id && !store.maintenance.contains($0.id) &&
             (search.isEmpty || $0.group.localizedCaseInsensitiveContains(search) || $0.name.localizedCaseInsensitiveContains(search))
         }
     }
@@ -38,14 +45,17 @@ struct BatchEditor: View {
         do {
             let fields = BatchFields(group:create || changeGroup ? group : nil,
                                      homepage:create || changeHome ? homepage : nil,
-                                     size:create || changeSize ? size : nil)
+                                     size:create || changeSize ? size : nil,
+                                     tags:changeTags ? Profile.parseTags(tags) : nil,
+                                     note:changeNote ? note : nil, prefix:rename && !create ? prefix : nil,
+                                     first:first, changeProxy:changeProxy, proxy:proxy)
             if create { try store.createProfiles(names,browser:browser,fields:fields,template:template) }
             else { try store.editProfiles(selection,fields:fields) }
             dismiss()
         } catch { self.error = error.localizedDescription }
     }
     var body: some View {
-        VStack(alignment:.leading,spacing:14) {
+        VStack(alignment:.leading,spacing:10) {
             Text("批量管理").font(.title2.bold())
             LensPicker(label:"操作",value:$create,items:[(true,"新建环境"),(false,"修改环境")])
                 .onChange(of:create) { _,_ in error = "" }
@@ -81,7 +91,7 @@ struct BatchEditor: View {
                     }
                 }
                 Text("\(names.first ?? "")  →  \(names.last ?? "")").foregroundStyle(Color.sea).lineLimit(1)
-                Text("使用独立空目录和系统网络，不复制现有环境数据。").foregroundStyle(.secondary)
+                Text("使用独立空目录，未指定代理时使用系统网络。").foregroundStyle(.secondary)
             } else {
                 HStack {
                     TextField("筛选已停止的环境或分组",text:$search)
@@ -90,7 +100,7 @@ struct BatchEditor: View {
                 }
                 List(choices,selection:$selection) { p in
                     HStack { Text(p.name); Spacer(); Text(p.group).foregroundStyle(.secondary) }.tag(p.id)
-                }.frame(height:150)
+                }.frame(height:100)
                 Text("已选 \(selection.count) 个环境，含隐藏的选择。只改勾选项，留空会清除该项。").foregroundStyle(.secondary)
             }
             Divider()
@@ -109,15 +119,39 @@ struct BatchEditor: View {
                     ForEach(Profile.sizes,id:\.self) { Text($0).tag($0) }
                 }.disabled(!create && !changeSize)
             }
-            Text(error).foregroundStyle(.red).lineLimit(2)
+            if !create {
+                HStack {
+                    Toggle("批量改名",isOn:$rename)
+                    TextField("名称前缀",text:$prefix).disabled(!rename)
+                    Stepper("起始 \(first)",value:$first,in:1...9999).disabled(!rename)
+                }
+            }
+            HStack {
+                Toggle("设置标签",isOn:$changeTags)
+                TextField("替换全部标签，用逗号分隔",text:$tags).disabled(!changeTags)
+            }
+            HStack {
+                Toggle("设置备注",isOn:$changeNote)
+                TextField("备注",text:$note).disabled(!changeNote)
+            }
+            HStack {
+                Toggle("设置代理",isOn:$changeProxy)
+                Picker("网络出口",selection:$proxy) {
+                    Text("系统网络（同时关闭自动地区匹配）").tag(nil as UUID?)
+                    ForEach(store.library.nodes) { node in
+                        Text("\(node.name) · \(node.server):\(String(node.port))").tag(Optional(node.id))
+                    }
+                }.disabled(!changeProxy)
+            }
+            if !error.isEmpty { Text(error).foregroundStyle(.red).lineLimit(2) }
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
                 Button(create ? "创建 \(count) 个环境" : "修改 \(selection.count) 个环境") { save() }
                     .buttonStyle(ActionStyle())
-                    .disabled(create ? prefix.trimmed.isEmpty : selection.isEmpty || !(changeGroup || changeHome || changeSize))
+                    .disabled(create ? prefix.trimmed.isEmpty : selection.isEmpty || !(changeGroup || changeHome || changeSize || changeProxy || changeTags || changeNote || rename))
             }
-        }.textFieldStyle(.roundedBorder).padding(24).frame(width:560).tint(Color.sea)
+        }.textFieldStyle(.roundedBorder).padding(20).frame(width:610).tint(Color.sea)
     }
 }
 

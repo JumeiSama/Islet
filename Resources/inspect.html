@@ -344,11 +344,11 @@ footer svg { width: 17px; height: 17px; margin-top: 2px }
       </h2>
       <dl>
         <div><dt>WebGPU</dt><dd id="gpu">—</dd></div>
-        <div><dt>网页定位 API</dt><dd id="geo">—</dd></div>
         <div><dt>WebXR</dt><dd id="xr">—</dd></div>
         <div><dt>计算压力 API</dt><dd id="pressure">—</dd></div>
         <div><dt>WebRTC</dt><dd id="rtc">—</dd></div>
         <div><dt>媒体设备 API</dt><dd id="media">—</dd></div>
+        <div><dt>设备枚举入口</dt><dd id="enumeration">—</dd></div>
         <div><dt>屏幕捕获 API</dt><dd id="capture">—</dd></div>
         <div><dt>本地字体 API</dt><dd id="fonts">—</dd></div>
         <div><dt>通知 API</dt><dd id="notifications">—</dd></div>
@@ -363,10 +363,41 @@ footer svg { width: 17px; height: 17px; margin-top: 2px }
     </dl>
   </div>
 
+  <div class="panel capabilities">
+    <section>
+      <h2>网页定位与权限</h2>
+      <p class="hint">只查询当前本地页的授权状态，不申请权限，不读取坐标。</p>
+      <dl>
+        <div><dt>安全上下文</dt><dd id="secure">—</dd></div>
+        <div><dt>网页定位 API</dt><dd id="geo">—</dd></div>
+        <div><dt>定位权限</dt><dd id="geoPermission">—</dd></div>
+        <div><dt>相机权限</dt><dd id="cameraPermission">—</dd></div>
+        <div><dt>麦克风权限</dt><dd id="micPermission">—</dd></div>
+        <div><dt>通知权限</dt><dd id="noticePermission">—</dd></div>
+      </dl>
+      <p class="guide" id="policyNote"></p>
+    </section>
+    <section>
+      <h2>设备接口与一致性</h2>
+      <p class="hint">仅查看入口。下方一致性诊断独立展示，不计入参数对照。</p>
+      <dl>
+        <div><dt>游戏手柄</dt><dd id="gamepads">—</dd></div>
+        <div><dt>媒体元素选择输出<small>HTMLMediaElement.setSinkId</small></dt><dd id="audioOutput">—</dd></div>
+        <div><dt>投屏与远程播放</dt><dd id="casting">—</dd></div>
+        <div><dt>屏幕取色器</dt><dd id="eyeDropper">—</dd></div>
+        <div><dt>系统分享</dt><dd id="sharing">—</dd></div>
+        <div><dt>浏览器语言 / 语言列表首项</dt><dd id="languageCheck">—</dd></div>
+        <div><dt>Worker · 首选语言</dt><dd id="workerLanguage">未验证</dd></div>
+        <div><dt>Worker · 时区</dt><dd id="workerZone">未验证</dd></div>
+        <div><dt>Worker · 浏览器标识</dt><dd id="workerUA">未验证</dd></div>
+      </dl>
+    </section>
+  </div>
+
   <footer>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3.5 5v6q0 7 8.5 11 8.5-4 8.5-11V5L12 2Z"/><path d="m8 12 3 3 5-6"/></svg>
     <p>接口可用不代表已授权。浏览器可能限制 Canvas 读回或提示授权，无需放行。采样率检测不播放声音。<br>
-    本页不枚举设备或字体，不计算指纹哈希，不检测公网 IP 或代理连通性。临时 Worker 仅在本页内传递两项硬件读数。</p>
+    本页不枚举设备或字体，不计算指纹哈希，不检测公网 IP 或代理连通性。临时 Worker 仅与本页对照，结束后即释放。</p>
   </footer>
 </main>
 <script>
@@ -542,11 +573,19 @@ function checkCapabilities() {
   // 其余检测只读取接口，不创建对等连接、不枚举设备、不触发权限申请。
   const media = entry(navigator, 'mediaDevices');
   const mediaMethod = key => media ? entry(media, key, 'function') : media;
+  // 只检查原型属性，不创建媒体源、不打开扬声器，也不触发远程设备发现。
+  // remote 是需要合法实例的访问器，直接在原型上读值会抛错，故只查是否存在。
+  const mediaPrototype = read(() => HTMLMediaElement.prototype);
   const apis = {
     gpu: entry(navigator, 'gpu'),
     geo: entry(navigator, 'geolocation'),
     rtc: constructorFor('RTCPeerConnection', 'webkitRTCPeerConnection'),
     media: mediaMethod('getUserMedia'),
+    enumeration: mediaMethod('enumerateDevices'),
+    gamepads: entry(navigator, 'getGamepads', 'function'),
+    audioOutput: mediaPrototype && entry(mediaPrototype, 'setSinkId', 'function'),
+    eyeDropper: entry(window, 'EyeDropper', 'function'),
+    sharing: entry(navigator, 'share', 'function'),
     capture: mediaMethod('getDisplayMedia'),
     fonts: entry(window, 'queryLocalFonts', 'function'),
     xr: entry(navigator, 'xr'),
@@ -556,11 +595,38 @@ function checkCapabilities() {
   for (const [id, api] of Object.entries(apis)) {
     results[id] = showAPI(id, exposed(api));
   }
+  results.casting = showAPI('casting', anyAvailable([
+    exposed(entry(navigator, 'presentation')), read(() => 'remote' in mediaPrototype)
+  ]), '至少一项可用', '两项均不可用');
+  showAPI('secure', read(() => window.isSecureContext), '是', '否 · 部分接口可能受限');
   const ports = ['bluetooth', 'hid', 'usb', 'serial'];
   results.peripherals = anyAvailable(ports.map(id =>
     showAPI(id, exposed(entry(navigator, id)))
   ));
   return {results, realtime};
+}
+
+// 权限状态按来源隔离。浏览器可以同时暴露定位 API、报告 prompt，又拒绝所有新弹窗。
+// 查询超时、内核不支持和读取异常一律标记未知，不能据此推断别的网站也被拒绝。
+let permissionRun = 0;
+async function checkPermissions() {
+  const run = ++permissionRun;
+  const labels = new Map([['granted','已允许'], ['denied','已拒绝'], ['prompt','询问']]);
+  const items = [['geoPermission','geolocation'], ['cameraPermission','camera'],
+                 ['micPermission','microphone'], ['noticePermission','notifications']];
+  await Promise.all(items.map(async ([id, name]) => {
+    show(id, '查询中…');
+    let timer;
+    try {
+      const timeout = new Promise(resolve => { timer = setTimeout(resolve, 2000); });
+      const status = await Promise.race([navigator.permissions.query({name}), timeout]);
+      if (run === permissionRun) show(id, labels.get(status?.state) ?? '未验证');
+    } catch {
+      if (run === permissionRun) show(id, '未验证');
+    } finally {
+      clearTimeout(timer);
+    }
+  }));
 }
 
 // 只接受明确且唯一的请求。直接读取默认的 sampleRate，不能把期望值传入
@@ -592,7 +658,7 @@ function measureRate(realtime) {
 // 主页面和临时 Worker 共用这段自包含的读取逻辑，保证两端使用相同的有效值标准。
 // 只有属性确实不在对象及原型链上才返回 false。读取抛错、存在但返回 undefined、
 // 零或异常类型一律返回 null，不能把它们解释为隐藏成功或很低的并发数。
-function hardwareSnapshot(nav) {
+function environmentSnapshot(nav) {
   function numeric(key, integer) {
     try {
       if (!(key in nav)) return false;
@@ -603,9 +669,19 @@ function hardwareSnapshot(nav) {
       return null;
     }
   }
+  // Worker 不共享主页面的辅助函数。两端均只接收非空字符串，避免把两次失败判为一致。
+  function text(probe) {
+    try {
+      const value = probe();
+      return typeof value === 'string' && value.length ? value : null;
+    } catch { return null; }
+  }
   return {
     cpu: numeric('hardwareConcurrency', true),
-    memory: numeric('deviceMemory', false)
+    memory: numeric('deviceMemory', false),
+    language: text(() => nav.language),
+    zone: text(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+    ua: text(() => nav.userAgent)
   };
 }
 
@@ -615,7 +691,16 @@ function hardwareText(key, value) {
   return key === 'cpu' ? value + ' 个逻辑处理器' : '已暴露 · ' + value + ' GiB';
 }
 
+function consistency(id, a, b, fallback = '未验证') {
+  const known = a != null && b != null;
+  byId(id).dataset.state = !known ? 'unknown' : a === b ? 'same' : 'different';
+  show(id, !known ? fallback : a === b ? '一致' : '不一致');
+}
+
 function displayWorker(main, snapshot, fallback = '未验证') {
+  for (const [key, id] of [['language','workerLanguage'], ['zone','workerZone'], ['ua','workerUA']]) {
+    consistency(id, main[key], snapshot?.[key], fallback);
+  }
   for (const [key, id] of [['cpu', 'workerCpu'], ['memory', 'workerMemory']]) {
     const value = snapshot?.[key];
     // 两端均明确没有接口是可验证的一致。任一端未知，即使两端都读不到也不能判一致。
@@ -648,7 +733,7 @@ function checkWorker(main) {
   try {
     // Blob 继承创建页面的源，脚本只有本页固定函数和一次回传。
     // 不拼接地址片段或测量值，不加载外部脚本，也不向其他页面发送消息。
-    const source = 'self.postMessage((' + hardwareSnapshot.toString() + ')(self.navigator));';
+    const source = 'self.postMessage((' + environmentSnapshot.toString() + ')(self.navigator));';
     url = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
     worker = new Worker(url);
     worker.onmessage = event => finish(event.data);
@@ -670,7 +755,9 @@ function dimensions(width, height) {
 function readEnvironment() {
   const languages = read(() => Array.from(navigator.languages)) ?? [];
   // 启动器会附带回退语言。完整列表供人查看，对照仅使用首选语言。
-  const lang = read(() => navigator.language) || languages[0] || null;
+  const primary = read(() => navigator.language) || null;
+  const lang = primary || languages[0] || null;
+  consistency('languageCheck', primary?.toLowerCase(), languages[0]?.toLowerCase());
   const tz = read(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   const ua = read(() => navigator.userAgent);
   const dpr = read(() => window.devicePixelRatio);
@@ -708,6 +795,12 @@ const fields = {
   gpu: {},
   geo: {},
   media: {},
+  enumeration: {},
+  gamepads: {},
+  audioOutput: {},
+  casting: {off:'演示与远程播放均不可用'},
+  eyeDropper: {},
+  sharing: {},
   gl2: {},
   webgl: {off: 'WebGL 两版均不可用', on: 'WebGL 至少一版可用'},
   canvas: {off: '不可读取', on: '可读取', guarded: '读取受限或返回值有变化'},
@@ -750,7 +843,8 @@ function compare(values, params) {
   for (const [key, field] of Object.entries(fields)) {
     const row = byId(field.id ?? key).parentElement;
     let detail = row.querySelector('.comparison');
-    const expected = params.get(key);
+    const entries = params.getAll(key);
+    const expected = entries[0] ?? null;
     if (expected === null) {
       // 切换片段时清理上一轮的标记，未指定的项目只显示实测值。
       detail?.remove();
@@ -758,7 +852,8 @@ function compare(values, params) {
       continue;
     }
     count++;
-    const actual = values[key];
+    // 多个同名期望值可能互相冲突，禁止取第一个就报告成功。
+    const actual = entries.length === 1 ? values[key] : null;
     const same = matches(key, actual, expected);
     // 延续原计数规则：每个指定键只算一次，无法确认也计入需核对的差异。
     // 单独注明其中有多少项仍未验证，避免把它们理解为已证实的设置错误。
@@ -778,7 +873,8 @@ function compare(values, params) {
       if (description) target = description + '（' + expected + '）';
     }
     const verdict = same ? '一致' : actual == null ? '未验证' : '差异';
-    const text = verdict + ' · 期望' + (field.label ?? '') + ' ' + target;
+    const text = entries.length > 1 ? '未验证 · 期望值重复' :
+      verdict + ' · 期望' + (field.label ?? '') + ' ' + target;
     if (detail.textContent !== text) detail.textContent = text;
   }
   show('checkedCount', count);
@@ -883,6 +979,15 @@ let capabilities;
 function update() {
   // 只解析 # 后的片段。URLSearchParams 已解码一次，不能再手动解码 UA。
   const params = new URLSearchParams(location.hash.slice(1));
+  // 只输出固定提示，不把片段中的策略当作已实测结果，也不创建 WebRTC 连接。
+  const notes = ['其他网站的授权可能不同。IP 估算请在管理器「代理地区」中对照。'];
+  if (params.get('promptPolicy') === 'deny') {
+    notes.push('已配置拒绝新权限弹窗。当前页仍可能显示“询问”，此前的授权继续有效。');
+  }
+  if (params.get('udpPolicy') === 'restricted') {
+    notes.push('已配置限制 WebRTC 非代理 UDP。本页未验证网络流量。');
+  }
+  show('policyNote', notes.join(' '));
   const rates = params.getAll('audioRate');
   const {results, realtime} = capabilities;
   if (rates.length === 1 && ['44100','48000'].includes(rates[0])) {
@@ -896,7 +1001,7 @@ function update() {
 }
 function refresh() {
   capabilities = checkCapabilities();
-  const main = hardwareSnapshot(navigator);
+  const main = environmentSnapshot(navigator);
   show('cpu', hardwareText('cpu', main.cpu));
   show('memory', hardwareText('memory', main.memory));
   // CPU 比较数值是否超过上限，未提供并发数不能当成 0。内存只比较接口暴露，
@@ -904,6 +1009,7 @@ function refresh() {
   capabilities.results.cpu = main.cpu === false ? null : main.cpu;
   capabilities.results.memory = exposed(main.memory);
   update();
+  checkPermissions();
   showExperiment();
   checkWorker(main);
 }
@@ -911,7 +1017,7 @@ function refresh() {
 byId('refresh').addEventListener('click', refresh);
 window.addEventListener('hashchange', () => { update(); showExperiment(); });
 window.addEventListener('resize', update);
-window.addEventListener('pagehide', () => { ++experimentRun; cancelWorker?.(); });
+window.addEventListener('pagehide', () => { ++experimentRun; ++permissionRun; cancelWorker?.(); });
 window.addEventListener('pageshow', event => { if (event.persisted) refresh(); });
 darkMode?.addEventListener?.('change', update);
 lightMode?.addEventListener?.('change', update);

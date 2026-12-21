@@ -41,21 +41,21 @@ xcrun clang -Wall -Wextra -O2 -I"$yaml/include" -c Sources/Core/Ports.c -o "$tmp
 [[ ${1:-} != core ]] || exit 0
 # Swift 驱动可能忽略环境中的部署版本，默认链接到编译机的系统版本。
 # 所有入口显式使用相同的目标，编译时也能发现超出最低系统版本的 API。
-common=(-target "arm64-apple-macosx${MACOSX_DEPLOYMENT_TARGET}" Sources/Shared/{ReleaseNumber,ExtensionPolicy}.swift Sources/Core/Clash.swift Sources/App/{Fingerprint,Firefox,ProxyRegion,KernelQA,Management,Workspace,KernelUpdates}.swift -swift-version 5 -parse-as-library -import-objc-header Sources/Core/IsletCore.h
+common=(-target "arm64-apple-macosx${MACOSX_DEPLOYMENT_TARGET}" Sources/Shared/{ReleaseNumber,ExtensionPolicy}.swift Sources/Core/Clash.swift Sources/App/{Fingerprint,Firefox,ProxyRegion,KernelQA,Management,Workspace,KernelUpdates,ProfileOps,LocalService,ProxyTools,Vault,WindowTools,Sheets,AddonTools}.swift -swift-version 5 -parse-as-library -import-objc-header Sources/Core/IsletCore.h
         "$tmp"/obj/*.o -I"$yaml/include" -framework Security -framework AppKit)
 if [[ ${1:-} == render ]]; then
-  xcrun swiftc -D ISLET_RENDER "${common[@]}" Sources/App/{Model,Runtime,Subscription,Controls,Views,ManagementViews,WorkspaceViews,Editor}.swift Tests/Render.swift -o "$tmp/Render"
+  xcrun swiftc -D ISLET_RENDER "${common[@]}" Sources/App/{Model,Runtime,Subscription,Controls,Views,ManagementViews,WorkspaceViews,ProfileOpsViews,ProxyToolsViews,VaultViews,WindowToolsViews,SheetsViews,AddonToolsViews,Editor}.swift Tests/Render.swift -o "$tmp/Render"
   "$tmp/Render"
   exit 0
 fi
 if [[ ${1:-} == test ]]; then
-  xcrun swiftc -D ISLET_TESTS "${common[@]}" Sources/App/{Model,Runtime,Subscription}.swift Tests/{Tests,FingerprintTests,ProxyRegionTests,FirefoxTests,ManagementTests,WorkspaceTests}.swift -o .build/Tests
+  xcrun swiftc -D ISLET_TESTS "${common[@]}" Sources/App/{Model,Runtime,Subscription}.swift Tests/{Tests,FingerprintTests,ProxyRegionTests,FirefoxTests,ManagementTests,WorkspaceTests,ProfileOpsTests,ProxyToolsTests,VaultTests,WindowToolsTests,SheetsTests,AddonToolsTests}.swift -o .build/Tests
   .build/Tests
   exit 0
 fi
 app="$tmp/Islet.app/Contents"
 mkdir -p "$app/"{MacOS,Resources,Helpers}
-xcrun swiftc "${common[@]}" -O Sources/App/{Model,Runtime,Subscription,Controls,Views,ManagementViews,WorkspaceViews,Editor,Main}.swift -o "$tmp/Islet"
+xcrun swiftc "${common[@]}" -O Sources/App/{Model,Runtime,Subscription,Controls,Views,ManagementViews,WorkspaceViews,ProfileOpsViews,ProxyToolsViews,VaultViews,WindowToolsViews,SheetsViews,AddonToolsViews,Editor,Main}.swift -o "$tmp/Islet"
 # 检查可执行文件中的实际最低版本，避免 plist 标称的兼容范围与二进制不符。
 minimum=$(xcrun vtool -show-build "$tmp/Islet" | awk '$1 == "minos" { print $2 }')
 declared=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' Resources/Info.plist)

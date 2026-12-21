@@ -2,6 +2,13 @@ import Foundation
 
 extension Tests {
     @MainActor static func browserPrivacy(_ manager: Store, nodes:[Candidate], report:URL) async throws {
+        // 使用现有的回环地区夹具，确认预览既不创建浏览器会话，也不污染持久化设置。
+        let before = manager.library.profiles
+        let preview = try await manager.previewExitRegion(nodes[0].id)
+        try check(preview.coordinates == "35.68°, 139.77°" && manager.pendingRegionPreviews == 0 &&
+                  manager.states.isEmpty && manager.regions.isEmpty && before == manager.library.profiles,
+                  "出口预览未正确清理临时状态")
+        print("PASS: 出口地区单次预览、临时监听回收、持久化隔离")
         var region = Profile(name:"区域",proxy:nodes[0].id,language:"fr-FR",timezone:"Europe/Paris")
         region.autoLanguage = true
         region.autoTimezone = true
@@ -44,11 +51,89 @@ extension Tests {
         let prefs = media.preferences(profile:Profile(browser:.isletGecko),port:nil)
         try check(prefs["media.peerconnection.enabled"] as? Bool == false &&
                   prefs["media.navigator.enabled"] as? Bool == false,"无代理时媒体设备限制未联动")
+        // 旧资料库没有这两个可选字段。逐一切换时，另一个入口仍须显式写回开启，
+        // 否则 prefs.js 中上次运行的 false 会让重开后的检测结果失真。
+        for (gamepads, output) in [(true,false),(false,true),(false,false)] {
+            var p = Profile(browser:.firefox)
+            if gamepads { p.firefoxPrivacy.blockGamepads = true }
+            if output { p.firefoxPrivacy.blockAudioOutput = true }
+            let values = p.firefoxPrivacy.preferences(profile:p,port:nil)
+            let parts = try p.inspectionURL(manager.landing).fragment?.split(separator:"&") ?? []
+            try check(values["dom.gamepad.enabled"] as? Bool == !gamepads &&
+                      values["media.setsinkid.enabled"] as? Bool == !output &&
+                      parts.contains("gamepads=off") == gamepads && parts.contains("audioOutput=off") == output,
+                      "Gecko 手柄与音频输出开关未独立生效")
+        }
         let engines = [Browser.isletGecko, [Browser.firefoxDev,.firefox].first { $0.binary != nil }]
         for case let browser? in engines where browser.binary != nil {
             if FileManager.default.fileExists(atPath:report.path) { try FileManager.default.removeItem(at:report) }
             try await verifyGecko(browser,manager,nodes,report)
+            try await verifyGeckoDevices(browser,manager,nodes[0],report)
         }
+    }
+
+    @MainActor private static func verifyGeckoDevices(_ browser:Browser, _ parent:Store,
+                                                       _ node:Candidate, _ report:URL) async throws {
+        // 原有 /privacy 是普通 HTTP 页面，安全上下文限定的接口即使没有禁用也可能缺失。
+        // 使用实际检测页的临时副本，保留原 CSP 和 file: 上下文。仅在测试副本末尾追加
+        // 回执，借用本机代理替身已有的 /result，不改随包页面、不申请权限或枚举设备。
+        let storage = Storage(root:parent.storage.root.appendingPathComponent(UUID().uuidString))
+        try storage.prepare(storage.root)
+        let file = storage.root.appendingPathComponent("inspect.html")
+        let html = try String(contentsOf:parent.landing,encoding:.utf8)
+        let receipt = """
+        <script>
+        // 直接读取原生入口，与检测页每一行交叉核对。只回传固定字段的状态，
+        // 不传浏览器标识、设备名称、地址片段、权限内容或其他环境值。
+        const devices = {
+          geo: 'geolocation' in navigator,
+          gamepads: 'getGamepads' in navigator,
+          audioOutput: 'setSinkId' in HTMLMediaElement.prototype,
+          media: 'getUserMedia' in (navigator.mediaDevices ?? {}),
+          enumeration: 'enumerateDevices' in (navigator.mediaDevices ?? {}),
+          capture: 'getDisplayMedia' in (navigator.mediaDevices ?? {})
+        };
+        function reportDevices() {
+          const row = id => document.getElementById(id);
+          const checks = ['languageCheck','workerLanguage','workerZone','workerUA'].map(row);
+          if (checks.some(item => item.textContent === '验证中…')) return setTimeout(reportDevices, 25);
+          const result = [isSecureContext && row('secure').textContent === '是',
+                          checks.every(item => item.dataset.state === 'same')];
+          for (const [id, exposed] of Object.entries(devices)) {
+            const item = row(id);
+            const match = item.parentElement.querySelector('.comparison');
+            const correct = item.textContent === (exposed ? '可用' : '不可用') &&
+                            (exposed ? !match : match?.textContent === '一致 · 期望 不可用（off）');
+            result.push(id + '=' + (correct ? Number(exposed) : 'error'));
+          }
+          location.replace('http://islet.invalid/result?' + encodeURIComponent(result.join('|')));
+        }
+        reportDevices();
+        </script>
+        """
+        try html.replacingOccurrences(of:"</body>",with:receipt + "</body>").write(to:file,atomically:true,encoding:.utf8)
+        let store = try Store(storage:storage,binary:parent.binary,landing:file)
+        store.useTestKey(try parent.key())
+        try store.add([node])
+        var p = Profile(name:"设备入口",browser:browser,proxy:node.id,language:"ja-JP",timezone:"Asia/Tokyo")
+        for blocked in [true,false] {
+            // 同一个 UUID 对应同一目录。恢复时既要看到真实入口，也要确认已清除旧的对照项。
+            p.firefoxPrivacy = blocked ? .strict : FirefoxPrivacy()
+            try store.save(p)
+            if FileManager.default.fileExists(atPath:report.path) { try FileManager.default.removeItem(at:report) }
+            await store.start(p,inspect:true)
+            for _ in 0..<750 {
+                if FileManager.default.fileExists(atPath:report.path) || store.states.isEmpty || Task.isCancelled { break }
+                try? await Task.sleep(nanoseconds:60_000_000)
+            }
+            await store.stop(p.id)
+            try Task.checkCancellation()
+            let response = (try? String(contentsOf:report,encoding:.utf8)) ?? store.error ?? "未收到设备检测回执"
+            let fields = ["geo","gamepads","audioOutput","media","enumeration","capture"]
+            let expected = fields.map { $0 + (blocked ? "=0" : "=1") }.joined(separator:"|")
+            try check(response == "true|true|" + expected,"\(browser.rawValue) 设备检测期望 \(expected)，收到 \(response)")
+        }
+        print("PASS: \(browser.rawValue) 定位、手柄、音频输出、媒体入口及重开恢复、Worker 一致性")
     }
 
     @MainActor static func verifyGecko(_ browser:Browser,_ manager:Store,_ nodes:[Candidate],_ report:URL) async throws {

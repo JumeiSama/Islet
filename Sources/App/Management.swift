@@ -7,10 +7,26 @@ struct BatchFields {
     var group: String?
     var homepage: String?
     var size: String?
+    var tags: [String]?
+    var note: String?
+    var prefix: String?
+    var first: Int = 1
+    var changeProxy = false
+    var proxy: UUID?
+    var hasEdits: Bool {
+        group != nil || homepage != nil || size != nil || tags != nil || note != nil || prefix != nil || changeProxy
+    }
     func apply(to profile: inout Profile) throws {
         if let group { profile.group = group.trimmed }
         if let homepage { profile.homepage = homepage.trimmed }
         if let size { profile.size = size }
+        if let tags { profile.tags = tags.isEmpty ? nil : tags }
+        if let note { profile.note = note.trimmed.isEmpty ? nil : note.trimmed }
+        if changeProxy {
+            profile.proxy = proxy
+            // 显式切换到系统网络后停用依赖代理的地区选项，避免后续启动因缺少节点失败。
+            if proxy == nil { profile.autoLanguage = nil; profile.autoTimezone = nil; profile.showCoordinates = nil }
+        }
         try profile.validate()
     }
 }
@@ -41,6 +57,7 @@ extension Store {
 
     func createProfiles(_ names:[String], browser:Browser, fields:BatchFields, template:EnvironmentTemplate? = nil) throws {
         guard !closing, (1...100).contains(names.count) else { throw Problem("每次可新建 1 到 100 个环境。") }
+        if fields.changeProxy && fields.proxy != nil && library.node(fields.proxy) == nil { throw Problem("所选节点不存在。") }
         // 新建环境不继承已有账号或数据目录。先校验整组名称和设置，再统一写盘。
         var used = Set(library.profiles.map { $0.name.trimmed.lowercased() })
         let additions = try names.map { name -> Profile in
@@ -56,14 +73,22 @@ extension Store {
     }
 
     func editProfiles(_ ids:Set<UUID>, fields:BatchFields) throws {
-        guard !closing, !ids.isEmpty, fields.group != nil || fields.homepage != nil || fields.size != nil
+        guard !closing, !ids.isEmpty, fields.hasEdits
         else { throw Problem("请选择环境和需要修改的字段。") }
         try update { lib in
             let indices = lib.profiles.indices.filter { ids.contains(lib.profiles[$0].id) }
             guard indices.count == ids.count else { throw Problem("环境列表已变化，请重新选择。") }
-            for i in indices {
+            if fields.changeProxy && fields.proxy != nil && lib.node(fields.proxy) == nil { throw Problem("所选节点不存在。") }
+            var used = Set(lib.profiles.filter { !ids.contains($0.id) }.map { $0.name.trimmed.lowercased() })
+            for (offset,i) in indices.enumerated() {
+                if let prefix = fields.prefix {
+                    guard !prefix.trimmed.isEmpty, (1...9999).contains(fields.first) else { throw Problem("请核对前缀和起始编号。") }
+                    let name = prefix.trimmed + String(format:" %03d",fields.first + offset)
+                    guard used.insert(name.lowercased()).inserted else { throw Problem("新名称与「\(name)」重复。") }
+                    lib.profiles[i].name = name
+                }
                 let id = lib.profiles[i].id
-                guard states[id] == nil && testing != id else { throw Problem("请先停止所选环境和内核测试。") }
+                guard states[id] == nil && testing != id && !maintenance.contains(id) else { throw Problem("请先停止所选环境和内核测试。") }
                 try fields.apply(to:&lib.profiles[i])
             }
         }

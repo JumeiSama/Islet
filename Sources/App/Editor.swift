@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct EditProfile: View {
     @ObservedObject var store: Store
-    @State var profile: Profile
+    @State var profile = Profile()
     @State var section = 0
     @Environment(\.dismiss) private var dismiss
     @State private var problem: String?
@@ -48,6 +48,7 @@ struct EditProfile: View {
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         TextField("启动首页",text:$profile.homepage,prompt:Text("留空打开本地环境检测页"))
+                        ProfileDetailsFields(store:store,profile:$profile)
                     }
                     Section("网络出口") {
                         if store.library.nodes.count > 12 {
@@ -73,7 +74,7 @@ struct EditProfile: View {
             } else if section == 1 {
                 parameters
             } else if section == 3 {
-                RegionPanel(profile:$profile)
+                RegionPanel(store:store,profile:$profile)
             } else if section == 5 {
                 KernelPanel(settings:$profile.kernelSettings,result:result,testing:testing)
                     .onChange(of:profile.kernelSettings) { _,_ in result = nil; problem = nil }
@@ -102,7 +103,7 @@ struct EditProfile: View {
                     }.buttonStyle(.link)
                 }
                 Spacer()
-                Button(testing ? "停止测试" : "取消") {
+                Button(testing ? "停止测试" : "关闭") {
                     if testing { store.cancelKernelTest() } else { dismiss() }
                 }.buttonStyle(ActionStyle(primary:false)).keyboardShortcut(.cancelAction)
                 if section == 5 {
@@ -162,7 +163,7 @@ struct EditProfile: View {
                     ForEach(TimeZone.knownTimeZoneIdentifiers,id:\.self) { zone in Text(zone).tag(zone) }
                 }
                 .disabled(profile.autoTimezone == true)
-                if profile.needsRegion {
+                if profile.autoLanguage == true || profile.autoTimezone == true {
                     Text("已在「代理地区」启用自动匹配。灰色字段保留手动值。").font(.callout).foregroundStyle(Color.sea)
                 }
             }
@@ -199,11 +200,67 @@ struct EditProfile: View {
     }
 }
 
-// 地区查询单独放在明确的开关后，未勾选时，普通启动和检测都不会请求第三方地区服务。
+// 网页定位与 IP 估算属于不同的数据源。仅拒绝定位不需要代理，也绝不触发地区查询。
 private struct RegionPanel: View {
+    @ObservedObject var store: Store
     @Binding var profile: Profile
+    @State private var preview: ProxyRegion?
+    @State private var failure: String?
+    @State private var query: Task<Void,Never>?
+
+    private func compareExit() {
+        guard let id = profile.proxy, query == nil else { return }
+        failure = nil
+        preview = nil
+        query = Task { @MainActor in
+            // 仅显示本次选中节点的结果。网络查询可能晚于切换面板或关闭窗口才返回，
+            // 取消后不能覆盖新一轮查询的状态，也不能把坐标写入 Profile。
+            defer { if !Task.isCancelled { query = nil } }
+            do {
+                let region = try await store.previewExitRegion(id)
+                if !Task.isCancelled && profile.proxy == id { preview = region }
+            } catch {
+                if !Task.isCancelled && profile.proxy == id { failure = error.localizedDescription }
+            }
+        }
+    }
+
+    private func clearPreview() {
+        query?.cancel()
+        query = nil
+        preview = nil
+        failure = nil
+    }
+
     var body: some View {
         Form {
+            Section("网页定位 · 仅此环境") {
+                Toggle(profile.browser.isGecko ? "禁用网页定位" : "拒绝新的定位及其他权限弹窗",
+                       isOn:$profile.rejectLocationRequests)
+                Text(profile.browser.isGecko
+                     ? "下次启动后网页将无法使用定位接口。关闭后仍由浏览器和系统决定是否授权。"
+                     : "与「隐私保护」中的弹窗开关联动，也会拒绝新的相机和麦克风请求。已授权网站仍能定位，请在浏览器的网站设置中撤销授权。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }
+            Section("出口 IP 估算对照") {
+                HStack {
+                    Button("查询一次并对照") { compareExit() }
+                        .disabled(profile.proxy == nil || query != nil)
+                    if query != nil { ProgressView().controlSize(.small) }
+                    Spacer()
+                    if preview != nil { Button("清除结果") { clearPreview() }.buttonStyle(.link) }
+                }
+                Text("点击后通过所选代理访问 ipwho.is，服务方可见出口 IP。估算坐标仅在此显示，离开本页即清除。不会改变网页定位或自动匹配设置。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                if let failure { Text(failure).foregroundStyle(.red) }
+                if let preview {
+                    LabeledContent("出口地区 · 估算纬度、经度",value:preview.country + " · " + (preview.coordinates ?? "未知"))
+                    LabeledContent("出口时区 / 环境时区",value:preview.timezone + " / " +
+                        (profile.autoTimezone == true ? "启动时匹配" : profile.timezone.isEmpty ? "跟随系统" : profile.timezone))
+                    LabeledContent("推断语言 / 环境语言",value:preview.language + " / " +
+                        (profile.autoLanguage == true ? "启动时匹配" : profile.language.isEmpty ? "跟随系统" : profile.language))
+                }
+            }
             Section("启动时通过代理查询出口地区") {
                 Toggle("根据出口时区自动设置时区",isOn:Binding(
                     get:{profile.autoTimezone == true},set:{profile.autoTimezone = $0}))
@@ -215,16 +272,18 @@ private struct RegionPanel: View {
                     get:{profile.showCoordinates == true},set:{profile.showCoordinates = $0}))
                     .disabled(profile.proxy == nil && profile.showCoordinates != true)
                 if profile.proxy == nil {
-                    Label("请先在「基本信息与代理」中选择节点。",systemImage:"info.circle")
+                    Label("查询出口地区前，请在「基本信息」中选择节点。",systemImage:"info.circle")
                         .foregroundStyle(.orange)
                 }
             }
             Section("数据与启动行为") {
-                Label("仅开启以上任一选项时，启动或检测会通过当前节点访问 ipwho.is。服务方能看到出口 IP，Islet 不保存该地址。",systemImage:"network")
+                Label("仅开启启动查询中的任一选项时，启动或检测才会通过当前节点访问 ipwho.is。Islet 不保存出口 IP。",systemImage:"network")
                 Label("仅对本次启动生效，保留手动值。多语言地区可能推断不准，可只匹配时区。",systemImage:"globe")
                 Label("启动时查询一次，运行中不会跟随动态 IP 变化。查询失败会停止启动，不会改为直连。",systemImage:"exclamationmark.shield")
             }.foregroundStyle(Color.secondaryInk).lineSpacing(3).fixedSize(horizontal:false,vertical:true)
         }.formStyle(.grouped).workspaceSwitch()
+            .onChange(of:profile.proxy) { _,_ in clearPreview() }
+            .onDisappear { clearPreview() }
     }
 }
 
@@ -348,6 +407,8 @@ private struct FirefoxPanel: View {
                     Text("最多 2").tag(FirefoxPrivacy.CPU.two)
                 }
                 LabeledContent("设备内存",value:"Gecko 不提供 deviceMemory")
+                Toggle("关闭游戏手柄接口",isOn:flag(\.blockGamepads))
+                Toggle("关闭媒体元素的音频输出选择",isOn:flag(\.blockAudioOutput))
             }
             Section {
                 // 两行展示关联限制，保持「严格」下 WebRTC 联动原因可见。
@@ -443,7 +504,9 @@ private struct ProtectionPanel: View {
                     Toggle("离线音频",isOn:flag(\.blockOfflineAudio))
                 }
             }
-            Grid(horizontalSpacing:10,verticalSpacing:8) {
+            // 预设按钮固定在顶部，保护项在小屏幕内独立滚动，保留下方保存操作。
+            ScrollView {
+              Grid(horizontalSpacing:10,verticalSpacing:8) {
                 GridRow {
                     tile(.canvas,"阻止 Canvas 读取","保留绘图，可能影响图片导出或编辑")
                     tile(.webgl,"禁用 WebGL","可能影响三维渲染与地图")
@@ -461,13 +524,21 @@ private struct ProtectionPanel: View {
                     tile(.notifications,"关闭网页通知","限制网站使用通知接口")
                 }
                 GridRow {
-                    tile(.prompts,"拒绝新的权限弹窗","包含定位、相机和麦克风，保留已有授权")
+                    tile(.prompts,"拒绝新的定位及其他权限弹窗","含相机和麦克风，保留已有授权")
                     tile(.rtc,"限制 WebRTC 非代理 UDP",proxied ? "已绑定代理，此项强制开启" : "可能影响浏览器语音和视频通话")
                 }
+                GridRow {
+                    tile(.casting,"关闭投屏与演示入口","限制远程播放和外部演示设备发现")
+                    tile(.audioOutput,"限制媒体元素输出选择","关闭音视频元素切换扬声器的接口")
+                }
+                GridRow {
+                    tile(.eyeDropper,"关闭屏幕取色器","限制网页调用系统取色工具")
+                    tile(.sharing,"关闭系统分享入口","限制网页调用系统分享面板")
+                }
+              }.padding(.trailing,6)
             }
             Text("开关在下次启动时生效。若网站功能受影响，可逐项关闭保护。检测页只核对无需请求权限或联网就能验证的项目。")
                 .foregroundStyle(Color.secondaryInk).font(.callout).fixedSize(horizontal:false,vertical:true)
-            Spacer(minLength:0)
         }.padding(.horizontal,22).padding(.top,6).workspaceSwitch()
     }
 }

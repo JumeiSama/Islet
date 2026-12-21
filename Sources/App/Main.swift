@@ -29,7 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             // 更新由管理器自身调度，退出后不安装常驻服务。未开启时不会访问网络。
             Task { [weak store] in
                 while store?.closing == false {
+                    await store?.scheduledVaultSnapshots()
                     await store?.scheduledChecks()
+                    await store?.checkSubscriptionsIfDue()
                     do { try await Task.sleep(nanoseconds:900_000_000_000) } catch { return }
                 }
             }
@@ -89,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let store, !store.states.isEmpty || store.checking != nil || store.testing != nil else { return .terminateNow }
+        guard let store, !store.states.isEmpty || store.pendingRegionPreviews > 0 || !store.maintenance.isEmpty || store.checking != nil || store.testing != nil else { return .terminateNow }
         if store.closing { return .terminateLater }
         if store.states.isEmpty {
             // 即使只有临时检测在执行，也要等待它关闭内核，防止留下孤立进程。

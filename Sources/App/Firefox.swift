@@ -26,6 +26,10 @@ struct FirefoxPrivacy: Codable, Equatable {
     var blockGPU: Bool?
     var blockLocation: Bool?
     var blockMedia: Bool?
+    // 分开控制手柄和媒体输出，用户可以只关闭设备入口，继续使用正常音视频播放。
+    // 旧版 JSON 缺少这两项时维持原有行为。
+    var blockGamepads: Bool?
+    var blockAudioOutput: Bool?
     var mediaDisabled: Bool { blockMedia == true }
     func rtcDisabled(proxied:Bool) -> Bool {
         // Gecko 的 HasUserMediaSupport 以“媒体设备或 WebRTC 任一开启”为条件。
@@ -35,7 +39,8 @@ struct FirefoxPrivacy: Codable, Equatable {
 
     static let strict = FirefoxPrivacy(guardCanvas:true,blockAudio:true,graphics:.disabled,
                                        cpu:.two,blockRTC:true,blockNotifications:true,
-                                       blockGPU:true,blockLocation:true,blockMedia:true)
+                                       blockGPU:true,blockLocation:true,blockMedia:true,
+                                       blockGamepads:true,blockAudioOutput:true)
     func preferences(profile:Profile, port:Int32?) -> [String:Any] {
         // 仅启用 Firefox 自带的 FPP，不启用会强制 UTC 的全局 RFP。
         // 保留默认图形保护，再按选择限制主动读取。禁用 Web Audio 时两个音频上下文一起关闭。
@@ -70,7 +75,11 @@ struct FirefoxPrivacy: Codable, Equatable {
             "dom.webnotifications.enabled":!blockNotifications,
             "media.peerconnection.enabled":!rtcDisabled(proxied:port != nil),
             "media.navigator.enabled":!mediaDisabled,
+            // 在 Gecko 的接口绑定层关闭定位，不改系统定位权限，也不给网页提供替代坐标。
+            // 同一目录重开时 user.js 会合并进 prefs.js，故取消保护也须显式还原。
             "geo.enabled":blockLocation != true,
+            "dom.gamepad.enabled":blockGamepads != true,
+            "media.setsinkid.enabled":blockAudioOutput != true,
             "dom.webgpu.enabled":blockGPU != true,
             "intl.accept_languages":language,
             "layout.css.devPixelsPerPx":fp.scale.isEmpty ? "-1.0" : fp.scale,

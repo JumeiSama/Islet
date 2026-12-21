@@ -4,6 +4,7 @@ import Foundation
 // 添加一个权限时无需让用户填写 Chromium 参数，也不会把订阅里的任意内容变成开关。
 enum Protection: String, CaseIterable, Codable {
     case canvas, webgl, fonts, pressure, peripherals, xr, capture, notifications, prompts, rtc
+    case casting, audioOutput, eyeDropper, sharing
 
     // Blink 只解析一次同名参数，必须把所有运行时特性合并到同一项。
     var blinkFeatures: [String] {
@@ -13,6 +14,12 @@ enum Protection: String, CaseIterable, Codable {
         case .peripherals: return ["WebBluetooth","WebHID","WebUSB","Serial"]
         case .xr: return ["WebXR"]
         case .capture: return ["GetDisplayMedia"]
+        // 投屏有两条独立入口，普通媒体元素的 remote 与 navigator.presentation
+        // 都关闭后才算通过。AudioOutputDevices 只覆盖媒体元素，不影响 Web Audio。
+        case .casting: return ["Presentation","RemotePlayback"]
+        case .audioOutput: return ["AudioOutputDevices"]
+        case .eyeDropper: return ["EyeDropperAPI"]
+        case .sharing: return ["WebShare"]
         default: return []
         }
     }
@@ -62,6 +69,8 @@ struct Fingerprint: Codable, Equatable {
         if blocked.contains(.webgl) { result.append("--disable-webgl") }
         else if disableWebGL2 == true { result.append("--disable-webgl2") }
         if blocked.contains(.notifications) { result.append("--disable-notifications") }
+        // Chromium 在权限管理器拒绝新请求，已授权站点不走这一分支。它仍会暴露
+        // geolocation，而且 Permissions.query 可能返回 prompt，不能声称 geo=off。
         if blocked.contains(.prompts) { result.append("--deny-permission-prompts") }
         if proxied || blocked.contains(.rtc) {
             // 绑定代理时保留旧版的约束，用户关闭额外保护也不会削弱原有策略。
@@ -79,6 +88,17 @@ struct Fingerprint: Codable, Equatable {
 }
 
 extension Profile {
+    // 地区页与隐私页共用同一个设置，切换内核时各自保留原选择。
+    // Chromium 这一选项覆盖所有新权限弹窗，两个入口都必须告知用户影响范围。
+    var rejectLocationRequests: Bool {
+        get { browser.isGecko ? firefoxPrivacy.blockLocation == true : fingerprint.blocked.contains(.prompts) }
+        set {
+            if browser.isGecko { firefoxPrivacy.blockLocation = newValue }
+            else if newValue { fingerprint.blocked.insert(.prompts) }
+            else { fingerprint.blocked.remove(.prompts) }
+        }
+    }
+
     // 老资料库只保存了 disableWebGL。按需映射，无需首次启动就重写资料库。
     // WebGL 单独写回原字段以避免出现同一选项两套互相矛盾的持久值。
     var fingerprint: Fingerprint {
@@ -115,11 +135,16 @@ extension Profile {
             expected.append(privacy.graphics == .disabled ? ("webgl","off") : ("debug","off"))
             if privacy.blockGPU == true { expected.append(("gpu","off")) }
             if privacy.blockLocation == true { expected.append(("geo","off")) }
-            if privacy.mediaDisabled { expected += [("media","off"),("capture","off")] }
+            if privacy.blockGamepads == true { expected.append(("gamepads","off")) }
+            if privacy.blockAudioOutput == true { expected.append(("audioOutput","off")) }
+            if privacy.mediaDisabled { expected += [("media","off"),("capture","off"),("enumeration","off")] }
             if privacy.rtcDisabled(proxied:proxy != nil) { expected.append(("rtc","off")) }
             if privacy.blockNotifications { expected.append(("notifications","off")) }
         } else {
             expected.append(("ua",fp.userAgent))
+            // 这两项仅提示用户已请求的策略，检测页不据此给出“一致”结论。
+            if fp.blocked.contains(.prompts) { expected.append(("promptPolicy","deny")) }
+            if proxy != nil || fp.blocked.contains(.rtc) { expected.append(("udpPolicy","restricted")) }
             if browser == .isletChromium {
                 if fp.blockDebugRenderer == true && !fp.blocked.contains(.webgl) { expected.append(("debug","off")) }
                 if fp.blockDeviceMemory == true { expected.append(("memory","off")) }
@@ -148,6 +173,33 @@ extension Profile {
         }
         url.percentEncodedFragment = parts.isEmpty ? nil : parts.joined(separator:"&")
         guard let result = url.url else { throw Problem("无法打开环境检测页。") }
+        return result
+    }
+}
+
+extension Store {
+    // 主动预览不启动浏览器、不改环境，也不写入正在运行的会话记录。复用地区查询的
+    // 固定地址、超时及字段校验；必须先确认一次性监听端口归本次子进程所有。
+    func previewExitRegion(_ id:UUID) async throws -> ProxyRegion {
+        try Task.checkCancellation()
+        guard !closing, ready, let node = library.node(id) else {
+            throw Problem("请检查代理节点与内置 Mihomo 是否可用。")
+        }
+        pendingRegionPreviews += 1
+        defer { pendingRegionPreviews -= 1 }
+        let core = try await CoreProcess.start(binary:binary,root:storage,node:node.plaintext(key()))
+        let result: ProxyRegion
+        do {
+            try Task.checkCancellation()
+            guard !closing, core.active else { throw Problem("代理尚未就绪。") }
+            result = try await ProxyRegion.fetch(port:core.port,coordinates:true)
+            guard !closing, core.active else { throw Problem("查询期间代理已停止。") }
+        } catch {
+            await core.stop()
+            throw error
+        }
+        await core.stop()
+        try Task.checkCancellation()
         return result
     }
 }

@@ -14,8 +14,17 @@ import zipfile
 project = Path(__file__).resolve().parents[1]
 archive = Path(sys.argv[1]).resolve()
 tests = Path(sys.argv[2]).read_text().splitlines()
-if not any('独立监听、双路 Chrome' in x for x in tests) or any('FAIL:' in x for x in tests):
-    raise SystemExit('缺少成功的管理器回归结果')
+# 旧版本也打印双路浏览器测试的结束行。逐项要求本版关键用例成功，避免旧日志被当作新包的验收依据。
+passed = [line for line in tests if line.startswith('PASS: ')]
+required = ['环境目录占用统计', '回收站重开', '批量真实启动与停止', '本机 HTTP 接口',
+            '测速记录持久化', '订阅加密与定时检查', '本机加密快照', '窗口坐标转换',
+            'Excel / CSV 往返', 'ZIP 双格式', 'IsletGecko 环境版本锁定',
+            '出口地区单次预览', '调用任务取消后等待临时代理退出', 'IsletGecko 定位、手柄', '独立监听、双路 Chrome']
+if 'Dual' in archive.name:
+    required += ['IsletChromium 环境版本锁定', 'IsletChromium 离线检测 17 项一致']
+missing = [key for key in required if not any(key in line for line in passed)]
+if missing or any('FAIL:' in x for x in tests):
+    raise SystemExit('缺少成功的管理器回归结果 ' + '、'.join(missing))
 
 class LocalTest(BaseHTTPRequestHandler):
     def log_message(self,*args):
@@ -77,11 +86,15 @@ with tempfile.TemporaryDirectory(prefix='islet-package-') as temp:
     for app in apps:
         subprocess.run(['codesign','--verify','--strict','--deep',root/app],check=True)
         result['versions'][app] = plistlib.loads((root/app/'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
-    assert result['versions']['Islet.app'] == '0.8.1'
+    assert result['versions']['Islet.app'] == '0.9.0'
+    result['managerTestsPassed'] = len(passed)
     # 直接检查解压后的 Mach-O，防止错误地把高版本编译机生成的旧应用装入发行包。
     # 同时检查声明和实际目标，使验收报告能反映用户拿到的管理器最低系统要求。
     manager = root/'Islet.app/Contents'
-    declared = plistlib.loads((manager/'Info.plist').read_bytes())['LSMinimumSystemVersion']
+    info = plistlib.loads((manager/'Info.plist').read_bytes())
+    assert info['CFBundleVersion'] == '11'
+    result['managerBuild'] = info['CFBundleVersion']
+    declared = info['LSMinimumSystemVersion']
     build = subprocess.check_output(['xcrun','vtool','-show-build',manager/'MacOS/Islet'],text=True)
     minimum = [line.split()[1] for line in build.splitlines() if line.strip().startswith('minos ')]
     assert minimum == [declared] and declared == '14.0', (minimum,declared)

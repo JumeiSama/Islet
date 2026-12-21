@@ -14,6 +14,32 @@ extension Tests {
         try check(sample.disableWebGL == false && sample.fingerprint.blocked.isEmpty, "无法关闭旧开关")
 
         let page = URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("Resources/inspect.html")
+        // 两种内核共用定位开关的界面，但必须各自记住选择。Chromium 只拒绝新弹窗，
+        // 其检测片段不能让用户误以为网页定位或 WebRTC 入口已经消失。
+        sample.rejectLocationRequests = true
+        let policy = try sample.inspectionURL(page).fragment
+        try check(policy == "promptPolicy=deny" && sample.fingerprint.arguments(proxied:false).contains("--deny-permission-prompts"),
+                  "拒绝权限弹窗未生效或被误报为关闭定位接口")
+        sample.browser = .firefox
+        try check(!sample.rejectLocationRequests,"Chromium 弹窗策略串入 Gecko")
+        sample.rejectLocationRequests = true
+        sample.browser = .chrome
+        try check(sample.rejectLocationRequests,"切换内核丢失弹窗策略")
+        sample.rejectLocationRequests = false
+        try check(try sample.inspectionURL(page).fragment == nil && sample.firefoxPrivacy.blockLocation == true,
+                  "关闭 Chromium 弹窗策略影响了 Gecko 定位设置")
+
+        // 严格模式会一次关闭全部入口，无法发现两个开关绑定反了。单独核对每个开关，
+        // 尤其是投屏必须同时覆盖演示和远程播放，两者在检测页合计为一项。
+        let switches: [(Protection,String)] = [(.casting,"Presentation,RemotePlayback"),
+            (.audioOutput,"AudioOutputDevices"),(.eyeDropper,"EyeDropperAPI"),(.sharing,"WebShare")]
+        for (option, features) in switches {
+            var single = Profile(browser:.chrome)
+            single.fingerprint = Fingerprint(blocked:[option])
+            try check(try single.inspectionURL(page).fragment == "\(option.rawValue)=off" &&
+                      single.fingerprint.arguments(proxied:false) == ["--disable-blink-features=\(features)"],
+                      "单项开关与检测目标不匹配：\(option.rawValue)")
+        }
         try await offlineExperiment(page, storage)
         var profile = Profile(name:"测试",homepage:"https://example.invalid/#keep",language:"fr-FR",timezone:"Europe/Paris")
         let ua = "Islet QA/0.3 +test & #local% /?="
@@ -47,13 +73,23 @@ extension Tests {
         // 验证旧开关不会残留。临时代理指向本机关闭端口，检测页不依赖外网。
         profile.homepage = ""
         profile.proxy = UUID()
-        let strict = try await chrome(profile,port:1,storage:storage)
-        try check(strict.contains("id=\"checkedCount\">13</b>") && strict.contains("id=\"diffCount\">0</b>") &&
-                  strict.contains(">读取被阻止</dd>") && strict.contains("全部一致"), "检测页未正确验证 13 项\(summary(strict))")
+        for engine in [Browser.chrome,.isletChromium] where engine == .chrome || engine.binary != nil {
+            var test = profile
+            test.browser = engine
+            if engine != .chrome { test.id = UUID() }
+            let strict = try await chrome(test,port:1,storage:storage)
+            try check(strict.contains("id=\"checkedCount\">17</b>") && strict.contains("id=\"diffCount\">0</b>") &&
+                      strict.contains(">读取被阻止</dd>") && strict.contains("id=\"summaryNote\">全部一致"),
+                      "\(engine.rawValue) 检测页未正确验证 17 项\(summary(strict))")
+            try checkDeviceRows(strict,blocked:true,browser:engine)
+            test.fingerprint = Fingerprint(theme:.dark)
+            let normal = try await chrome(test,port:1,storage:storage)
+            try check(normal.contains("id=\"checkedCount\">3</b>") && normal.contains("id=\"diffCount\">0</b>") &&
+                      normal.contains(">可读取</dd>") && !normal.contains("Islet QA"), "恢复浏览器默认值失败\(summary(normal))")
+            try checkDeviceRows(normal,blocked:false,browser:engine)
+            print("PASS: \(engine.rawValue) 离线检测 17 项一致、权限策略提示、重开恢复设备入口")
+        }
         profile.fingerprint = Fingerprint(theme:.dark)
-        let normal = try await chrome(profile,port:1,storage:storage)
-        try check(normal.contains("id=\"checkedCount\">3</b>") && normal.contains("id=\"diffCount\">0</b>") &&
-                  normal.contains(">可读取</dd>") && !normal.contains("Islet QA"), "恢复浏览器默认值失败\(summary(normal))")
         let mismatch = try await chrome(profile,port:1,storage:storage,incorrectTheme:true)
         try check(mismatch.contains("请查看标注项") && mismatch.contains("差异 · 期望 light"),
                   "设置与实测不符时未提示\(summary(mismatch))")
@@ -61,7 +97,26 @@ extension Tests {
         let limited = try await chrome(profile,port:1,storage:storage)
         try check(limited.contains("id=\"checkedCount\">4</b>") &&
                   limited.contains("id=\"diffCount\">0</b>"),"单独禁用 WebGL 2 失败\(summary(limited))")
-        print("PASS: Chrome 离线检测 13 项一致、重开恢复设置、反例差异提示及 WebGL 2 开关")
+        print("PASS: Chrome 反例差异提示及 WebGL 2 开关")
+    }
+
+    private static func checkDeviceRows(_ html:String, blocked:Bool, browser:Browser) throws {
+        // 关闭开关后 URL 不再带设备期望值，差异数为零也可能是旧限制残留。
+        // 逐行核对真实 DOM，拒绝将“无法确认”或脚本源码里出现的提示文字当作成功。
+        for id in ["casting","audioOutput","eyeDropper","sharing","geo","enumeration","secure"] {
+            let off = blocked && !["geo","enumeration","secure"].contains(id)
+            let state = off ? "unavailable" : "available"
+            try check(html.contains("id=\"\(id)\" class=\"\(state)\""),
+                      "\(browser.rawValue) \(id) 应为 \(state)\(summary(html))")
+        }
+        guard let start = html.range(of:"id=\"policyNote\">"),
+              let end = html.range(of:"</p>",range:start.upperBound..<html.endIndex) else {
+            throw Problem("缺少权限与网络策略说明")
+        }
+        let note = html[start.upperBound..<end.lowerBound]
+        try check(note.contains("已配置拒绝新权限弹窗") == blocked && note.contains("本页未验证网络流量") &&
+                  html.contains("id=\"languageCheck\" data-state=\"same\">一致"),
+                  "\(browser.rawValue) 权限、代理策略或首选语言诊断不正确")
     }
 
     private static func offlineExperiment(_ page:URL, _ storage:Storage) async throws {
@@ -114,7 +169,10 @@ extension Tests {
                       "离线音频实测超出容差，目标 \(level.rawValue) dBFS")
         }
         p.offlineExperiment = OfflineExperiment()
-        try check(p.experiment == nil && (try p.inspectionURL(page)).fragment == nil,"实验字段清理失败")
+        // 重置只移除实验字段，代理绑定仍需在检测页保留 UDP 策略提示。解绑后才无任何参数。
+        try check(p.experiment == nil && (try p.inspectionURL(page)).fragment == "udpPolicy=restricted","重置后实验参数残留或代理提示丢失")
+        p.proxy = nil
+        try check(try p.inspectionURL(page).fragment == nil,"解绑后检测参数残留")
         print("PASS: 离线模拟输入、参数隔离、三档白噪声 RMS 与信噪比、重置")
     }
 

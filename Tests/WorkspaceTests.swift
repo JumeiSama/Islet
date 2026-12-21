@@ -132,6 +132,18 @@ extension Tests {
             await store.stop(probe.id)
             try await store.activate(engine,nil)
             try check(store.binaryFor(engine) == engine.binary && !store.track(engine).automatic,"无法回到随包版本")
+            // 全局回退后固定版本的环境继续使用已安装内核。缺失或伪造的标识必须失败。
+            var pinned = probe
+            pinned.kernelPin = release.sha256
+            try store.save(pinned)
+            let persisted = try Store(storage:storage)
+            try check(try persisted.resolveBrowser(pinned) == release.executable(storage),"没有使用环境锁定版本")
+            await persisted.start(pinned)
+            try check(persisted.states[pinned.id] == "运行中","锁定版本无法启动")
+            await persisted.stop(pinned.id)
+            pinned.kernelPin = String(repeating:"0",count:64)
+            try rejects("锁定版本缺失时回落") { _ = try persisted.resolveBrowser(pinned) }
+            print("PASS: \(engine.rawValue) 环境版本锁定、全局回退后独立启动、缺失拒绝")
             await store.scheduledChecks()
             try check(store.track(engine).active == nil,"回退后自动更新未暂停")
             try await store.activate(engine,release)
