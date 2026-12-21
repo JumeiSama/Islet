@@ -79,6 +79,115 @@ edit(permission, anchor, '''  if (content_settings_type_ == content_settings::Ge
 
 ''' + anchor)
 
+
+# 在固定的 macOS 构建上显式传递三个参数，避免将任意管理器参数透传到沙箱。
+process = 'content/browser/renderer_host/render_process_host_impl.cc'
+edit(process, '  static const char* const kSwitchNames[] = {', '''  static const char* const kSwitchNames[] = {
+      "islet-virtual-gpu",
+      "islet-virtual-memory-mib",
+      "islet-offline-noise-dbfs",''')
+
+# 使用 Chromium 原有的设备内存抽象。容量仅用于 Web API 报告，不影响
+# 系统资源探测及分配器。未设置或越界时完全保留上游的分档计算。
+memory = 'third_party/blink/common/device_memory/approximated_device_memory.cc'
+edit(memory, '#include "base/byte_size.h"', '''#include "base/byte_size.h"
+#include "base/command_line.h"
+#include "base/strings/string_number_conversions.h"''')
+edit(memory, '  return approximated_device_memory_gb_;', '''  static const unsigned virtual_mib = []() -> unsigned {
+    unsigned mib = 0;
+    const auto value = base::CommandLine::ForCurrentProcess()
+                           ->GetSwitchValueASCII("islet-virtual-memory-mib");
+    return base::StringToUint(value, &mib) && mib >= 256 && mib <= 1048576
+               ? mib : 0u;
+  }();
+  return virtual_mib ? virtual_mib / 1024.0f : approximated_device_memory_gb_;''')
+
+# 标记在内核中生成。用 UTF-8 读取中文型号，扩展的启用状态仍由浏览器决定。
+webgl = blink+'modules/webgl/webgl_rendering_context_base.cc'
+edit(webgl, '#include "base/bit_cast.h"', '''#include "base/bit_cast.h"
+#include "base/command_line.h"''')
+edit(webgl, '    case GL_RENDERER:\n      return WebGLAny(script_state, String("WebKit WebGL"));', '''    case GL_RENDERER: {
+      const auto model = base::CommandLine::ForCurrentProcess()
+                             ->GetSwitchValueNative("islet-virtual-gpu");
+      if (!model.empty() && model.size() <= 240) {
+        return WebGLAny(script_state, String::FromUtf8("Islet Virtual / " + model));
+      }
+      return WebGLAny(script_state, String("WebKit WebGL"));
+    }''')
+edit(webgl, '''      if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
+        return WebGLAny(script_state,
+                        String(ContextGL()->GetString(GL_RENDERER)));''', '''      if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
+        const auto model = base::CommandLine::ForCurrentProcess()
+                               ->GetSwitchValueNative("islet-virtual-gpu");
+        if (!model.empty() && model.size() <= 240) {
+          return WebGLAny(script_state, String::FromUtf8("Islet Virtual / " + model));
+        }
+        return WebGLAny(script_state,
+                        String(ContextGL()->GetString(GL_RENDERER)));''')
+
+audio = blink+'modules/webaudio/offline_audio_destination_handler.cc'
+edit(audio, '#include <algorithm>', '''#include <algorithm>
+#include <cmath>
+#include <random>
+#include "base/command_line.h"
+#include "base/rand_util.h"
+#include "base/strings/string_number_conversions.h"''')
+edit(audio, '  while (frames_to_process_ > 0) {', '''  // 每个渲染任务只解析一次档位，恢复暂停后使用新随机序列。
+  int db = 0;
+  const auto level = base::CommandLine::ForCurrentProcess()
+                         ->GetSwitchValueASCII("islet-offline-noise-dbfs");
+  const bool enabled = base::StringToInt(level, &db) &&
+                       (db == -72 || db == -54 || db == -36);
+  const float peak = enabled ? std::sqrt(3.0f) * std::pow(10.0f, db / 20.0f) : 0;
+  std::minstd_rand generator(enabled ? static_cast<uint32_t>(base::RandUint64()) : 1u);
+  std::uniform_real_distribution<float> noise(-peak, peak);
+  while (frames_to_process_ > 0) {''')
+edit(audio, '      shared_render_target_->channels()[channel_index]', '''      // 在独立离线总线复制到最终 AudioBuffer 前叠加，保留上游信号，
+      // 不修改实时播放线程。只遍历当前块有效部分，末尾不要求 128 帧对齐。
+      if (enabled) {
+        auto samples = render_bus_->Channel(channel_index)
+                           ->MutableSpan().first(frames_available_to_copy);
+        for (float& sample : samples) {
+          sample += noise(generator);
+        }
+      }
+      shared_render_target_->channels()[channel_index]''')
+
+
+# 浏览器仍在 GeolocationServiceImpl 审核网站权限。通过系统原有的定位
+# 上下文提供本次启动的粗粒度中心，不打开真实传感器，也不触碰授权记录。
+location = 'services/device/geolocation/geolocation_context.cc'
+edit(location, '#include "base/memory/ptr_util.h"', '''#include "base/environment.h"
+#include "base/memory/ptr_util.h"
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_split.h"
+#include "base/time/time.h"
+#include "services/device/public/mojom/geoposition.mojom.h"''')
+edit(location, 'GeolocationContext::GeolocationContext() = default;', '''GeolocationContext::GeolocationContext() {
+  const auto value = base::Environment().GetVar("ISLET_COARSE_LOCATION");
+  if (!value) {
+    return;
+  }
+  const auto pair = base::SplitStringOnce(*value, ',');
+  int lat = 0;
+  int lon = 0;
+  if (!pair || !base::StringToInt(pair->first, &lat) ||
+      !base::StringToInt(pair->second, &lon) || lat < -900 || lat > 900 ||
+      lon < -1800 || lon > 1800) {
+    geoposition_override_ = mojom::GeopositionResult::NewError(
+        mojom::GeopositionError::New(
+            mojom::GeopositionErrorCode::kPositionUnavailable, "", ""));
+    return;
+  }
+  auto position = mojom::Geoposition::New();
+  position->latitude = lat / 10.0;
+  position->longitude = lon / 10.0;
+  position->is_precise = false;
+  position->accuracy = 50000.0;
+  position->timestamp = base::Time::Now();
+  geoposition_override_ = mojom::GeopositionResult::NewPosition(std::move(position));
+}''')
+
 for file, data in changes.items():
     file.write_text(data)
     print(file.relative_to(src))

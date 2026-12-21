@@ -110,6 +110,40 @@ struct Fingerprint: Codable, Equatable {
 }
 
 extension Profile {
+    // 普通浏览只读取 virtualDevice。禁用接口和设置数值发生冲突时让用户
+    // 明确选择，不能悄悄解除既有保护，也不能让填好的值静默失效。
+    var activeDevice: KernelSettings {
+        KernelFeed.browsers.contains(browser) ? browsingDevice.normalized : KernelSettings()
+    }
+    func validateBrowsingDevice() throws {
+        _ = try virtualDevice?.normalized.validatedMiB()
+        let device = activeDevice
+        let glOff = browser.isGecko ? firefoxPrivacy.graphics == .disabled :
+            (fingerprint.blocked.contains(.webgl) || fingerprint.blockDebugRenderer == true)
+        let audioOff = browser.isGecko ? (firefoxPrivacy.blockAudio || firefoxPrivacy.blockOffline == true) :
+            fingerprint.blockOfflineAudio == true
+        if !device.gpu.isEmpty && glOff {
+            throw Problem("请在「隐私保护」中允许 WebGL 和调试信息，或清空 GPU 型号。")
+        }
+        if !device.memory.isEmpty && browser == .isletChromium && fingerprint.blockDeviceMemory == true {
+            throw Problem("请取消禁用设备内存，或清空内存容量。")
+        }
+        if device.noise != .off && audioOff {
+            throw Problem("请在「隐私保护」中允许离线音频，或关闭加噪。")
+        }
+    }
+    static func supportsVirtualDevice(_ binary: URL?) -> Bool {
+        guard let binary else { return false }
+        let marker = binary.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/IsletVirtualDevice")
+        return (try? Data(contentsOf:marker)) == Data("1".utf8)
+    }
+    func checkDeviceSupport(_ binary: URL) throws {
+        if (activeDevice != KernelSettings() || useExitLocation == true) && !Self.supportsVirtualDevice(binary) {
+            throw Problem("当前内核不支持虚拟设备或出口定位。请在基本信息中选择新版随包内核。")
+        }
+    }
+
     // 地区页与隐私页共用同一个设置，切换内核时各自保留原选择。
     // 自编译 Chromium 有单独的定位权限限制，普通 Chromium 才共用全部弹窗开关。
     var rejectLocationRequests: Bool {
@@ -150,8 +184,8 @@ extension Profile {
         if fp.theme != .system { expected.append(("theme",fp.theme.rawValue)) }
         if browser.isGecko {
             let privacy = firefoxPrivacy
-            // Firefox 不公开 navigator.deviceMemory。不把“未提供”伪装成用户指定的容量。
-            expected += [("memory","off"), ("cpu",String(privacy.cpu.rawValue))]
+            if activeDevice.memory.isEmpty { expected.append(("memory","off")) }
+            expected.append(("cpu",String(privacy.cpu.rawValue)))
             if privacy.blockAudio { expected.append(("audio","off")) }
             else {
                 expected.append(("audioRate",String(privacy.effectiveRate.rawValue)))
@@ -159,7 +193,7 @@ extension Profile {
             }
             // 基础模式也启用了原生画布保护。这里只验证可观察到的拒绝或读回变化。
             expected.append(("canvas","guarded"))
-            expected.append(privacy.graphics == .disabled ? ("webgl","off") : ("debug","off"))
+            expected.append(privacy.graphics == .disabled ? ("webgl","off") : ("debug",activeDevice.gpu.isEmpty ? "off" : "on"))
             if privacy.blockGPU == true { expected.append(("gpu","off")) }
             if privacy.blockLocation == true { expected.append(("geo","off")) }
             if privacy.blockGamepads == true { expected.append(("gamepads","off")) }
@@ -184,6 +218,10 @@ extension Profile {
                 expected.append((option.rawValue, "off"))
             }
         }
+        let device = activeDevice
+        if !device.gpu.isEmpty { expected.append(("renderer","Islet Virtual / " + device.gpu)) }
+        if !device.memory.isEmpty { expected.append(("memory",device.memory)) }
+        if device.noise != .off { expected.append(("noiseDB",String(device.noise.rawValue))) }
         // 仅将实验输入带给随包的离线页面。lab 前缀与原有实测对照字段分离，
         // 同时不计入对照总数。实际禁用 Web Audio 时由检测页报告无法渲染。
         if let lab = experiment {

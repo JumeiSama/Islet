@@ -90,6 +90,12 @@ struct Profile: Identifiable, Codable, Equatable {
     var experiment: OfflineExperiment?
     // 可选字段兼容已有资料库，新建和重置后的环境均无测试值。
     var kernelTest: KernelSettings?
+    // 与 QA 设置分开存储，升级时不会把以前输入的测试数据暴露给日常访问的网页。
+    var virtualDevice: KernelSettings?
+    var browsingDevice: KernelSettings {
+        get { virtualDevice ?? KernelSettings() }
+        set { virtualDevice = newValue == KernelSettings() ? nil : newValue }
+    }
     var kernelSettings: KernelSettings {
         get { kernelTest ?? KernelSettings() }
         set { kernelTest = newValue == KernelSettings() ? nil : newValue }
@@ -101,8 +107,10 @@ struct Profile: Identifiable, Codable, Equatable {
     var autoLanguage: Bool?
     var autoTimezone: Bool?
     var showCoordinates: Bool?
+    // 与管理器中的显示选项独立。只持久化是否启用，不在资料库保存本次启动的坐标。
+    var useExitLocation: Bool?
     var exitArea: ExitArea?
-    var needsRegion: Bool { autoLanguage == true || autoTimezone == true || showCoordinates == true || exitArea != nil }
+    var needsRegion: Bool { autoLanguage == true || autoTimezone == true || showCoordinates == true || useExitLocation == true || exitArea != nil }
     static let sizes = ["1280x800", "1366x768", "1440x900", "1536x960", "1600x900", "1920x1080"]
     static let languages = ["zh-CN","zh-TW","en-US","en-GB","ja-JP","ko-KR","de-DE","fr-FR","es-ES","pt-BR","it-IT","ru-RU"]
     func validate() throws {
@@ -115,10 +123,16 @@ struct Profile: Identifiable, Codable, Equatable {
             else { throw Problem("请重新选择该浏览器的内核版本。") }
         }
         try fingerprint.validate()
+        try validateBrowsingDevice()
         try experiment?.validate()
         _ = try kernelTest?.normalized.validatedMiB()
         guard !name.trimmed.isEmpty, name.count <= 60, group.count <= 40 else {
             throw Problem("请填写环境名称（最多 60 字），分组最多 40 字。")
+        }
+        if useExitLocation == true {
+            guard KernelFeed.browsers.contains(browser), !rejectLocationRequests else {
+                throw Problem("出口定位需要自编译内核，且不能同时禁止网页定位。")
+            }
         }
         guard exitArea?.valid != false else { throw Problem("代理出口范围无效，请重新设置。") }
         guard !needsRegion || proxy != nil else { throw Problem("自动匹配地区需要绑定代理，请先选择节点或关闭自动匹配。") }

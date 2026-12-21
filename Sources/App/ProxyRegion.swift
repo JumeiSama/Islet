@@ -31,7 +31,7 @@ struct ProxyRegion {
     let country: String
     let timezone: String
     let language: String
-    // 只保留粗略的显示文本，不保存精确位置，也不向浏览器进程下发坐标。
+    // 显示值与启动值分离。内核只接收整数形式的 0.1 度网格中心。
     var coordinates: String? = nil
     var area: ExitArea?
 
@@ -196,6 +196,7 @@ extension Profile {
         copy.autoLanguage = nil
         copy.autoTimezone = nil
         copy.showCoordinates = nil
+        copy.useExitLocation = nil
         copy.exitArea = nil
         return copy
     }

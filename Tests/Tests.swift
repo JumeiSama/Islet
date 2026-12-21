@@ -261,8 +261,9 @@ struct Tests {
             args.append(page.replacingOccurrences(of:"theme=dark",with:"theme=light"))
         }
         // 让检测页完成异步 OfflineAudioContext 渲染再导出 DOM。
-        let waitForAudio = profile.experiment == nil ? [] : ["--virtual-time-budget=5000"]
-        p.arguments = ["--headless","--dump-dom","--disable-component-update"] + waitForAudio + args
+        let waitForAudio = profile.experiment == nil && profile.activeDevice.noise == .off ? [] : ["--virtual-time-budget=5000"]
+        // 临时资料不用日常钥匙串，避免新签名内核的系统提示影响无头测试。
+        p.arguments = ["--headless","--dump-dom","--disable-component-update","--use-mock-keychain"] + waitForAudio + args
         p.environment = plan.environment
         p.standardOutput = output
         let log = dir.appendingPathComponent("test.log")

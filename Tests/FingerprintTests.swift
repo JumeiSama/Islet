@@ -1,6 +1,45 @@
 import Foundation
 
 extension Tests {
+    static func browsingDevices(_ page: URL, _ storage: Storage) throws {
+        let input = KernelSettings(gpu:"测试 A / 123",memory:"12.5",noise:.medium)
+        var p = Profile(name:"内核",browser:.isletGecko,homepage:"https://example.invalid/a")
+        p.kernelSettings = input
+        try check(p.activeDevice == KernelSettings(),"历史 QA 设置影响了日常浏览")
+        p.browsingDevice = input
+        try p.validate()
+        try check(try JSONDecoder().decode(Profile.self,from:JSONEncoder().encode(p)) == p,"日常设备未保存")
+        let prefs = p.firefoxPrivacy.preferences(profile:p,port:nil)
+        try check(prefs["webgl.islet.virtualModel"] as? String == input.gpu &&
+                  prefs["dom.islet.memoryMiB"] as? Int == 12800 &&
+                  prefs["dom.islet.noiseDBFS"] as? Int == -54,"Gecko 参数丢失")
+        try rejects("误用旧内核") { try p.checkDeviceSupport(page) }
+        p.firefoxPrivacy.blockAudio = true
+        try rejects("同时关闭音频并设置噪声") { try p.validate() }
+        p.firefoxPrivacy.blockAudio = false
+        p.browser = .isletChromium
+        let plan = try LaunchPlan(profile:p,directory:storage.root,landing:page,localPort:nil)
+        try check(plan.arguments.contains("--islet-virtual-gpu=" + input.gpu) &&
+                  plan.arguments.contains("--islet-virtual-memory-mib=12800") &&
+                  plan.arguments.contains("--islet-offline-noise-dbfs=-54") &&
+                  plan.arguments.last == p.homepage,"普通首页启动参数错误")
+        p.fingerprint.blockDeviceMemory = true
+        try rejects("同时关闭和自定义内存") { try p.validate() }
+        p.fingerprint.blockDeviceMemory = false
+        p.fingerprint.blocked.insert(.webgl)
+        try rejects("同时关闭和自定义 WebGL") { try p.validate() }
+        p.browser = .chrome
+        let standard = try LaunchPlan(profile:p,directory:storage.root,landing:page,localPort:nil)
+        try check(!standard.arguments.contains(where:{$0.hasPrefix("--islet-")}),"第三方浏览器收到专用参数")
+        p.browser = .isletGecko
+        p.browsingDevice = KernelSettings()
+        let reset = p.firefoxPrivacy.preferences(profile:p,port:nil)
+        try check(reset["webgl.islet.virtualModel"] as? String == "" &&
+                  reset["dom.islet.memoryEnabled"] as? Bool == false &&
+                  reset["dom.islet.noiseDBFS"] as? Int == 0 && p.kernelSettings == input,"重置不完整")
+        print("PASS: 双内核日常浏览参数、持久化、禁用冲突、QA 隔离及恢复")
+    }
+
     static func fingerprints(_ storage:Storage) async throws {
         // 直接加载 0.2 的 JSON 形状，避免用新版编码器生成一个同名但已包含新字段的样本。
         let old = """
@@ -39,6 +78,17 @@ extension Tests {
             try check(try single.inspectionURL(page).fragment == "\(option.rawValue)=off" &&
                       single.fingerprint.arguments(proxied:false) == ["--disable-blink-features=\(features)"],
                       "单项开关与检测目标不匹配：\(option.rawValue)")
+        }
+        try browsingDevices(page, storage)
+        if let binary = Browser.isletChromium.binary, Profile.supportsVirtualDevice(binary) {
+            var web = Profile(name:"日常浏览读数",browser:.isletChromium,proxy:UUID())
+            web.browsingDevice = KernelSettings(gpu:"绘图 A",memory:"12.5",noise:.medium)
+            let result = try await chrome(web,port:1,storage:storage)
+            try check(result.contains("id=\"checkedCount\">3</b>") &&
+                      result.range(of:#"id="diffCount"[^>]*>0</b>"#,options:.regularExpression) != nil &&
+                      result.contains("Islet Virtual / 绘图 A") && result.contains("12.5 GiB"),
+                      "管理器启动后自定义三项检测未通过")
+            print("PASS: Chromium 管理器启动后 GPU、内存和离线音频三项读数一致")
         }
         try await offlineExperiment(page, storage)
         var profile = Profile(name:"测试",homepage:"https://example.invalid/#keep",language:"fr-FR",timezone:"Europe/Paris")

@@ -355,7 +355,7 @@ struct RootView: View {
                     Text(page == .templates ? "从已有环境保存设置，用于新建、批量创建或更新同类环境。" :
                     page == .engines ? "管理自编译浏览器版本，不改动系统浏览器或独立 QA 内核。" :
                     page == .addons ? "跨环境查看本地清单，按环境打开官方商店与扩展管理页。" :
-                    page == .windows ? "同步窗口尺寸，或使用本面板的翻页键与滚轮控制所选窗口。" :
+                    page == .windows ? "同步窗口尺寸，在控制面板向所选环境发送点击、键盘和翻页操作。" :
                     (page == .proxies ? "导入 Clash 节点，然后为每个环境单独选择出口。" : "检查浏览器、代理内核与本机数据位置。"))
                     .foregroundStyle(Color.secondaryInk)
                 }

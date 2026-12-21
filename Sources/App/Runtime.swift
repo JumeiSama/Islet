@@ -5,13 +5,21 @@ struct LaunchPlan {
     let arguments: [String]
     let environment: [String:String]
 
-    init(profile: Profile, directory: URL, landing: URL, localPort: Int32?, inspect: Bool = false, addon:AddonPage? = nil) throws {
+    init(profile: Profile, directory: URL, landing: URL, localPort: Int32?, inspect: Bool = false, addon:AddonPage? = nil, exitLocation:ExitArea? = nil) throws {
         try profile.validate()
         // 缺少映射时不能回落到系统网络，也不能把另一个环境的端口传给本环境。
         guard (profile.proxy == nil) == (localPort == nil) else { throw Problem("缺少所绑定的代理。") }
         guard !profile.needsRegion else { throw Problem("自动匹配尚未完成，已取消启动。") }
         if let port = localPort, !(1...65535).contains(port) { throw Problem("无效的代理端口。") }
         var env = ProcessInfo.processInfo.environment
+        // 不继承外部进程残留的坐标。仅向已成功匹配且正在使用代理的本次
+        // 浏览器子进程传入城市网格中心，避免持久写入 Gecko user.js 或启动 URL。
+        env.removeValue(forKey:"ISLET_COARSE_LOCATION")
+        if let point = exitLocation {
+            guard localPort != nil, point.valid, KernelFeed.browsers.contains(profile.browser),
+                  !profile.rejectLocationRequests else { throw Problem("无法使用当前出口的估算坐标。") }
+            env["ISLET_COARSE_LOCATION"] = "\(point.lat10),\(point.lon10)"
+        }
         if !profile.timezone.isEmpty { env["TZ"] = profile.timezone }
         var args: [String]
         if profile.browser.isGecko {
@@ -30,6 +38,15 @@ struct LaunchPlan {
                 args += ["--lang=\(profile.language)", "--accept-lang=\(profile.language),\(base)"]
             }
             args += profile.fingerprint.arguments(proxied:localPort != nil,custom:profile.browser == .isletChromium)
+            // 每个环境由独立进程托管。只使用固定名称的参数，型号作为同一个
+            // argv 元素传入，没有 shell 展开，也不传给其他浏览器或网页地址。
+            if profile.browser == .isletChromium {
+                let device = profile.activeDevice
+                let mib = try device.validatedMiB()
+                if !device.gpu.isEmpty { args.append("--islet-virtual-gpu=\(device.gpu)") }
+                if mib > 0 { args.append("--islet-virtual-memory-mib=\(mib)") }
+                if device.noise != .off { args.append("--islet-offline-noise-dbfs=\(device.noise.rawValue)") }
+            }
             if !profile.size.isEmpty { args.append("--window-size=" + profile.size.replacingOccurrences(of:"x",with:",")) }
             if let port = localPort {
                 args += ["--proxy-server=http://127.0.0.1:\(port)", "--disable-quic"]
@@ -294,6 +311,7 @@ final class Store: ObservableObject {
         do {
             try profile.validate()
             guard let chrome = try resolveBrowser(profile) else { throw Problem("未找到 \(profile.browser.rawValue)，请先安装或更换浏览器。") }
+            try profile.checkDeviceSupport(chrome)
             if profile.browser == .isletChromium { try profile.fingerprint.checkCapabilities(of:chrome) }
             let dir = storage.browserData(id)
             try storage.prepare(dir)
@@ -305,15 +323,20 @@ final class Store: ObservableObject {
             }
             guard !closing, !s.stopping, s.core?.active != false else { throw Problem("启动已取消。") }
             var effective = profile
+            var exitLocation: ExitArea?
             if profile.needsRegion {
                 guard let core = s.core, core.active else { throw Problem("无法通过所选代理匹配地区。") }
                 states[id] = "匹配地区"
-                var region = try await ProxyRegion.fetch(port:core.port,coordinates:profile.showCoordinates == true || profile.exitArea != nil)
+                var region = try await ProxyRegion.fetch(port:core.port,coordinates:profile.showCoordinates == true || profile.exitArea != nil || profile.useExitLocation == true)
                 guard !closing, !s.stopping, core.active else { throw Problem("地区匹配中断，已取消启动。") }
                 // 核验必须发生在打开网页、写入浏览器偏好以及分配扩展之前。
                 // 坐标缺失或超出用户选定范围时由启动失败路径回收本次代理进程。
                 if let area = profile.exitArea, !area.contains(region.area) {
                     throw Problem("出口位置与设定范围不符，已停止启动。请在代理地区重新核对节点和范围。")
+                }
+                if profile.useExitLocation == true {
+                    guard let area = region.area, area.valid else { throw Problem("出口未返回有效坐标，已取消启动。") }
+                    exitLocation = area
                 }
                 if profile.showCoordinates != true { region.coordinates = nil }
                 region.area = nil
@@ -323,7 +346,7 @@ final class Store: ObservableObject {
                 // 等待服务响应期间外部程序可能已占用目录，再次检查。
                 try ensureUnused(dir)
             }
-            let plan = try LaunchPlan(profile:effective,directory:dir,landing:landing,localPort:s.core?.port,inspect:inspect,addon:addon)
+            let plan = try LaunchPlan(profile:effective,directory:dir,landing:landing,localPort:s.core?.port,inspect:inspect,addon:addon,exitLocation:exitLocation)
             if profile.browser.isGecko {
                 let prefs = effective.firefoxPrivacy.preferences(profile:effective,port:s.core?.port)
                 try FirefoxPrivacy.prepare(dir,values:prefs)
@@ -368,6 +391,7 @@ final class Store: ObservableObject {
             if let region = regions[id] {
                 // 只显示本次应用的字段，单独开启时区时不把推断的语言说成已生效。
                 var matches = [region.country]
+                if exitLocation != nil { matches.append("已启用出口定位") }
                 if profile.exitArea != nil { matches.append("出口在允许范围内") }
                 if profile.autoTimezone == true { matches.append(effective.timezone) }
                 if profile.autoLanguage == true { matches.append(effective.language) }

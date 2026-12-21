@@ -235,7 +235,9 @@ extension Store {
             // 的定位和请求头保护换回旧实现。手动回退仍可用，启动时再按环境核对能力。
             let olderPrivacy = automatic && b == .isletChromium && incoming == original && item.revision < 2
                 && Fingerprint.hasPrivacyRevision2(b.binary)
-            let allowed = incoming >= original && !olderPrivacy
+            let olderDevice = automatic && incoming == original && item.revision < 2
+                && Profile.supportsVirtualDevice(b.binary)
+            let allowed = incoming >= original && !olderPrivacy && !olderDevice
             // 历史版本只能由用户手动切换，旧清单重放不得触发自动降级。
             if !allowed || state.installed.contains(where:{ $0.newer(than:item) }) {
                 state.message = "清单版本低于已知版本，已跳过。"

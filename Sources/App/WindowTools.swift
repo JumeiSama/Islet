@@ -442,32 +442,85 @@ enum ReadingPage: Equatable {
     }
 
     @MainActor func turn(source:UUID?, targets:Set<UUID>, store:Store) async throws -> Int {
-        let owners = try Self.destinations(source:source,targets:targets,store:store)
+        try await WindowInput.page(self).send(source:source,targets:targets,store:store)
+    }
+}
+
+// 只处理用户在可见控制面板上主动发起的单次操作。没有全局输入监听、
+// 剪贴板读取、录制或后台重放。鼠标坐标以窗口左上角为原点归一化。
+enum WindowInput {
+    case page(ReadingPage), arrow(Arrow), click(CGPoint), text(String)
+
+    enum Arrow: String, CaseIterable {
+        case left, up, down, right
+        var code: CGKeyCode {
+            switch self { case .left:123; case .up:126; case .down:125; case .right:124 }
+        }
+    }
+
+    func events(in frame:CGRect) throws -> [CGEvent] {
+        if case .click(let unit) = self {
+            let point = CGPoint(x:frame.minX + unit.x * frame.width, y:frame.minY + unit.y * frame.height)
+            // 不允许控制区触及标题栏、窗口控制按钮和边缘拖拽区。
+            guard unit.x.isFinite, unit.y.isFinite, point.y >= frame.minY + 96,
+                  frame.insetBy(dx:8,dy:8).contains(point) else {
+                throw Problem("点击超出控制区。请避开窗口边缘和上方工具栏。")
+            }
+            return try [CGEventType.leftMouseDown,.leftMouseUp].map { type in
+                guard let event = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:point,
+                                          mouseButton:.left) else { throw Problem("无法生成点击事件。") }
+                event.flags = []
+                event.setIntegerValueField(.mouseEventClickState,value:1)
+                return event
+            }
+        }
+        let code:CGKeyCode
+        var characters = [UniChar]()
+        switch self {
+        case .page(let direction): code = direction == .previous ? 116 : 121
+        case .arrow(let arrow): code = arrow.code
+        case .text(let content):
+            // 一次只发送用户明确确认的短文本，不发送回车或快捷键，防止自动提交表单。
+            guard (1...20).contains(content.utf16.count), content.rangeOfCharacter(from:.controlCharacters) == nil,
+                  content.rangeOfCharacter(from:.newlines) == nil else { throw Problem("请输入不超过 20 个 UTF-16 单位的单行文本。") }
+            characters = Array(content.utf16)
+            code = 0
+        case .click: throw Problem("点击坐标无效。")
+        }
+        return try [true,false].map { isDown in
+            guard let event = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:isDown)
+            else { throw Problem("无法生成键盘指令。") }
+            event.flags = characters.isEmpty ? [.maskSecondaryFn,.maskNumericPad] : []
+            if !characters.isEmpty {
+                characters.withUnsafeBufferPointer {
+                    event.keyboardSetUnicodeString(stringLength:$0.count,unicodeString:$0.baseAddress!)
+                }
+            }
+            return event
+        }
+    }
+
+    @MainActor func send(source:UUID?,targets:Set<UUID>,store:Store) async throws -> Int {
+        let owners = try ReadingPage.destinations(source:source,targets:targets,store:store)
         guard AXIsProcessTrusted() else { throw Problem("请在系统设置中允许 Islet 使用辅助功能。") }
-        // 先核对所有窗口，遇到最小化、对话框或重启的进程则整批取消。仅向原有的浏览器
-        // 进程发送固定翻页键，不切换系统前台窗口。系统投递没有网页滚动成功的回执。
+        // 对所有目标预先校验，避免一个窗口无效却已向其他窗口发送操作。
         var windows: [OwnedWindow] = []
         for owner in owners {
             let window = try await OwnedWindow.resolve(owner,store:store,restoring:false)
-            try window.checkReadingWindow()
             windows.append(window)
         }
         try Task.checkCancellation()
-        guard NSApp.isActive, AXIsProcessTrusted() else { throw Problem("请保持 Islet 翻页面板在前台。") }
-        for window in windows { try window.owner.verify(store) }
-        let code:CGKeyCode = self == .previous ? 116 : 121
-        guard let down = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:true),
-              let up = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:false) else {
-            throw Problem("无法生成翻页指令。")
+        let deliveries = try windows.map { window in
+            try window.owner.verify(store)
+            try window.checkReadingWindow()
+            return (window.owner,try events(in:window.frame()))
         }
-        down.flags = [.maskSecondaryFn, .maskNumericPad]
-        up.flags = down.flags
-        for owner in owners {
+        guard NSApp.isActive, AXIsProcessTrusted() else { throw Problem("请保持 Islet 控制面板在前台。") }
+        for (owner, pair) in deliveries {
             try owner.verify(store)
-            down.postToPid(owner.pid)
-            up.postToPid(owner.pid)
+            for event in pair { event.postToPid(owner.pid) }
         }
-        return owners.count
+        return deliveries.count
     }
 }
 

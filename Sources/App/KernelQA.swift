@@ -1,8 +1,8 @@
 import Foundation
 import Darwin
 
-// 本机内核验收使用独立字段。旧版 experiment 用于网页波形演示，不能自动升级
-// 为内核参数，也不能让测试值混入常规的 LaunchPlan 或 FirefoxPrivacy。
+// 日常浏览和独立 QA 复用格式及输入校验。两份数据在 Profile 中分别保存，
+// 旧环境不自动启用，避免把测试用的字符串意外发送到普通页面。
 struct KernelSettings: Codable, Equatable {
     var gpu = ""
     var memory = ""

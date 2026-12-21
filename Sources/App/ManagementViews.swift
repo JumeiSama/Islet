@@ -310,18 +310,22 @@ struct WindowPanel: View {
     @State private var follow = false
     @State private var paging: Task<Void,Never>?
     @State private var reading = false
+    @State private var message = ""
     private func endReading() {
         reading = false
+        message = ""
         if status.hasPrefix("源窗口和所选目标") || status.hasPrefix("已向") { status = "" }
         paging?.cancel()
     }
-    private func turn(_ direction:ReadingPage) {
+    private func turn(_ direction:ReadingPage) { send(.page(direction)) }
+    private func send(_ input:WindowInput) {
         guard reading, paging == nil else { return }
         paging = Task { @MainActor in
             defer { paging = nil }
             do {
-                let count = try await direction.turn(source:source,targets:targets,store:store)
-                status = "已向 \(count) 个窗口发送翻页指令。网页可自行处理翻页键。"
+                let count = try await input.send(source:source,targets:targets,store:store)
+                status = "已向 \(count) 个窗口投递操作，请核对页面结果。"
+                if case .text = input { message = "" }
             } catch is CancellationError { }
             catch { status = error.localizedDescription; reading = false }
         }
@@ -356,11 +360,11 @@ struct WindowPanel: View {
                 Text(p.name).tag(p.id)
             }.disabled(follow || reading)
             HStack {
-                Toggle("同步翻页",isOn:$reading).workspaceSwitch()
+                Toggle("键鼠同步",isOn:$reading).workspaceSwitch()
                     .disabled(!reading && (follow || source == nil || targets.isEmpty))
                     .onChange(of:reading) { _, active in
                         if !active { endReading(); return }
-                        status = "源窗口和所选目标会一起翻页。只处理本面板的翻页键和控制区滚轮。"
+                        status = "源窗口和所选目标会一起操作。请对齐页面，不要发送密码或验证码。"
                     }
                 if reading {
                     Button("上一页") { turn(.previous) }.keyboardShortcut(.pageUp,modifiers:[])
@@ -371,11 +375,36 @@ struct WindowPanel: View {
                         .overlay(ReadingWheel(onTurn:turn))
                 }
             }
+            if reading {
+                HStack(spacing:12) {
+                    GeometryReader { geo in
+                        ZStack {
+                            RoundedRectangle(cornerRadius:9).fill(Color.sea.opacity(0.1))
+                            Label("按窗口比例点击",systemImage:"cursorarrow.click")
+                        }.contentShape(Rectangle())
+                            .onTapGesture { point in
+                                send(.click(CGPoint(x:point.x / geo.size.width,y:point.y / geo.size.height)))
+                            }
+                    }.frame(width:190,height:92)
+                    VStack(alignment:.leading,spacing:8) {
+                        HStack {
+                            ForEach(WindowInput.Arrow.allCases,id:\.rawValue) { arrow in
+                                Button { send(.arrow(arrow)) } label: { Image(systemName:"arrow." + arrow.rawValue) }
+                            }
+                            Text("只处理本面板的输入").font(.caption)
+                        }
+                        HStack {
+                            TextField("单行短文本",text:$message)
+                            Button("发送到所选窗口") { send(.text(message)) }.disabled(message.isEmpty)
+                        }
+                    }
+                }.disabled(paging != nil)
+            }
             HStack {
                 Button("同步一次尺寸") { apply() }.buttonStyle(ActionStyle()).disabled(follow)
                 Toggle("持续跟随尺寸",isOn:$follow).workspaceSwitch()
             }.disabled(reading || source == nil || targets.isEmpty)
-            Text(status.isEmpty ? "至少启动两个环境。按住 ⌘ 选择多个目标。同步需要辅助功能权限。启用翻页后在本面板使用 Page Up、Page Down 或滚轮。" : status)
+            Text(status.isEmpty ? "至少启动两个环境。按住 ⌘ 选择多个目标。同步需要辅助功能权限。启用键鼠同步后可在面板中点击、翻页或发送文本。" : status)
                 .foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
         }.padding(20).board()
         .task(id:follow) {
@@ -388,6 +417,8 @@ struct WindowPanel: View {
             if !targets.isSubset(of:ids) || source == nil { endReading() }
             targets.formIntersection(ids)
             if targets.isEmpty { follow = false }
+        }.onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in
+            endReading()
         }.onDisappear { follow = false; endReading() }
     }
 }

@@ -284,6 +284,7 @@ footer svg { width: 17px; height: 17px; margin-top: 2px }
       <dl>
         <div><dt>Canvas 像素读回<small>getImageData</small></dt><dd id="canvas">—</dd></div>
         <div><dt>WebGL 1 上下文</dt><dd id="gl">—</dd></div>
+        <div><dt>WebGL 型号<small>RENDERER</small></dt><dd id="renderer">—</dd></div>
         <div><dt>WebGL 1 调试扩展</dt><dd id="debug1">—</dd></div>
         <div><dt>WebGL 2 上下文</dt><dd id="gl2">—</dd></div>
         <div><dt>WebGL 2 调试扩展</dt><dd id="debug2">—</dd></div>
@@ -304,6 +305,7 @@ footer svg { width: 17px; height: 17px; margin-top: 2px }
         <div><dt>实时音频 API<small>AudioContext</small></dt><dd id="audio">—</dd></div>
         <div><dt>离线音频 API<small>OfflineAudioContext</small></dt><dd id="offline">—</dd></div>
         <div><dt>音频接口汇总</dt><dd class="aggregate" id="audioSummary">—</dd></div>
+        <div><dt>离线静音图实测</dt><dd id="noiseDB">未请求</dd></div>
         <div><dt>实时采样率</dt><dd id="audioRate">未请求</dd></div>
       </dl>
       <h2 class="subheading">
@@ -519,7 +521,7 @@ function checkGL(type) {
       if (extension === null) return false;
       return typeof extension === 'object' ? true : null;
     });
-    return {active:true, debug};
+    return {active:true, debug, renderer:read(() => context.getParameter(context.RENDERER))};
   } finally {
     // 每次使用独立的小画布，查询完成后尽快释放图形资源。
     read(() => context.getExtension('WEBGL_lose_context')?.loseContext());
@@ -540,7 +542,7 @@ function checkGraphics() {
     showAPI(i === 0 ? 'gl' : 'gl2', active, '已创建', '无上下文');
     showAPI('debug' + (i + 1), debug, '可获取', '不可获取',
             active === false ? '不适用 · 无上下文' : '无法确认');
-    return {active, debug};
+    return {active, debug, renderer:result?.renderer};
   });
   const webgl = showAPI('webgl', anyAvailable(contexts.map(item => item.active)),
                         '至少一版可用', '两版均不可用');
@@ -556,7 +558,10 @@ function checkGraphics() {
     debug = showAPI('debug', anyAvailable(possible.map(item => item.debug)),
                     '可获取调试扩展', '可用版本均未开放');
   }
-  return {webgl, gl2:contexts[1].active, debug};
+  const names = contexts.filter(item => item.active).map(item => item.renderer);
+  const renderer = names.length && names.every(name => name === names[0]) ? names[0] : null;
+  show('renderer',renderer || (names.length ? '两版读数不一致或不可读' : '无上下文'));
+  return {webgl, gl2:contexts[1].active, debug, renderer};
 }
 
 function checkCapabilities() {
@@ -796,6 +801,8 @@ const fields = {
   memory: {off:'不提供内存接口', on:'提供内存接口'},
   audio: {id:'audioSummary', off:'两类音频 API 均未暴露', on:'至少一类音频 API 已暴露'},
   offline: {off:'离线音频不可用'},
+  renderer: {},
+  noiseDB: {label:'噪声电平'},
   audioRate: {label:'采样率'},
   debug: {off:'保留至少一版 WebGL 且均不可获取调试扩展', on:'至少一版可获取调试扩展'},
   rtc: {},
@@ -823,6 +830,11 @@ const fields = {
 
 function matches(key, actual, expected) {
   if (actual == null || expected === '') return false;
+  if (key === 'noiseDB') return ['-72','-54','-36'].includes(expected) &&
+      Number.isFinite(actual) && Math.abs(actual - Number(expected)) <= 0.25;
+  if (key === 'memory' && typeof actual === 'number') {
+    return expected === 'on' || (actual > 0 && actual === Number(expected));
+  }
   if (key === 'cpu') return ['2','4','8'].includes(expected) && actual > 0 && actual <= Number(expected);
   if (key === 'audioRate') return ['44100','48000'].includes(expected) && actual === Number(expected);
   if (key === 'debug' && actual === 'no-context') return false;
@@ -1013,14 +1025,30 @@ function refresh() {
   const main = environmentSnapshot(navigator);
   show('cpu', hardwareText('cpu', main.cpu));
   show('memory', hardwareText('memory', main.memory));
-  // CPU 比较数值是否超过上限，未提供并发数不能当成 0。内存只比较接口暴露，
-  // 具体容量仅供查看和 Worker 对照，不用它推断物理内存。
+  // 只有实际的正数才会被视为可读容量，缺失与读取异常分别保留 false 和 null。
   capabilities.results.cpu = main.cpu === false ? null : main.cpu;
-  capabilities.results.memory = exposed(main.memory);
+  capabilities.results.memory = main.memory;
   update();
   checkPermissions();
   // navigator.gpu 可以存在但无法取得适配器。只在用户请求限制它时验证，不读取适配器名称。
   const cycle = capabilities;
+  show('noiseDB', '未请求');
+  if (new URLSearchParams(location.hash.slice(1)).has('noiseDB')) {
+    // 本页不构造噪声。对静音图进行真实离线渲染，测量两个声道中总的均方值。
+    show('noiseDB', '测量中…');
+    (async () => {
+      const buffer = await new OfflineAudioContext(2,48000,48000).startRendering();
+      let sum = 0;
+      for (let ch = 0; ch < 2; ch++) {
+        for (const value of buffer.getChannelData(ch)) sum += value * value;
+      }
+      if (cycle !== capabilities) return;
+      const db = 10 * Math.log10(sum / (2 * buffer.length));
+      cycle.results.noiseDB = db;
+      show('noiseDB',Number.isFinite(db) ? db.toFixed(2) + ' dBFS' : '无可测噪声');
+      update();
+    })().catch(() => { if (cycle === capabilities) show('noiseDB','渲染失败'); });
+  }
   show('adapter', '未请求');
   if (new URLSearchParams(location.hash.slice(1)).get('adapter') === 'off') {
     show('adapter', '验证中…');

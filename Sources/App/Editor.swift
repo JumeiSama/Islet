@@ -82,7 +82,7 @@ struct EditProfile: View {
                 ExperimentPanel(settings:$profile.offlineExperiment,
                                 blocked:profile.browser.isGecko && profile.firefoxPrivacy.blockAudio)
             } else if profile.browser.isGecko {
-                FirefoxPanel(settings:$profile.firefoxPrivacy,proxied:profile.proxy != nil,custom:profile.browser == .isletGecko)
+                FirefoxPanel(settings:$profile.firefoxPrivacy,proxied:profile.proxy != nil,custom:profile.browser == .isletGecko, device:profile.activeDevice)
             } else {
                 ProtectionPanel(fingerprint:$profile.fingerprint,proxied:profile.proxy != nil,custom:profile.browser == .isletChromium)
             }
@@ -91,6 +91,7 @@ struct EditProfile: View {
             HStack {
                 if section == 1 {
                     Button("还原本页默认值") {
+                        profile.browsingDevice = KernelSettings()
                         profile.language = ""
                         profile.timezone = ""
                         profile.size = ""
@@ -138,6 +139,7 @@ struct EditProfile: View {
             profile.group = profile.group.trimmed
             profile.homepage = profile.homepage.trimmed
             profile.kernelSettings = profile.kernelSettings.normalized
+            profile.browsingDevice = profile.browsingDevice.normalized
             profile.fingerprint.userAgent = profile.fingerprint.userAgent.trimmed
             profile.offlineExperiment.gpu = profile.offlineExperiment.gpu.trimmed
             profile.offlineExperiment.memory = profile.offlineExperiment.memory.trimmed
@@ -150,6 +152,9 @@ struct EditProfile: View {
 
     private var parameters: some View {
         Form {
+            if KernelFeed.browsers.contains(profile.browser) {
+                BrowsingDeviceFields(settings:$profile.browsingDevice)
+            }
             Section("语言与地区") {
                 Picker("首选语言",selection:$profile.language) {
                     Text("跟随系统").tag("")
@@ -200,7 +205,33 @@ struct EditProfile: View {
     }
 }
 
-// 网页定位与 IP 估算属于不同的数据源。仅拒绝定位不需要代理，也绝不触发地区查询。
+private struct BrowsingDeviceFields: View {
+    @Binding var settings: KernelSettings
+
+    var body: some View {
+        Section {
+            TextField("GPU 型号",text:$settings.gpu,prompt:Text("留空使用内核默认值"))
+            TextField("内存容量（GiB）",text:$settings.memory,prompt:Text("0.25 至 1024，例如 12.5"))
+            Picker("离线音频加噪",selection:$settings.noise) {
+                ForEach(OfflineExperiment.Noise.allCases,id:\.self) { level in
+                    Text(level == .off ? "关闭" : "\(level.rawValue) dBFS").tag(level)
+                }
+            }
+        } header: {
+            HStack {
+                Label("日常浏览 · 虚拟设备",systemImage:"cpu")
+                Spacer()
+                Button("恢复内核默认值") { settings = KernelSettings() }
+                    .buttonStyle(.link).disabled(settings == KernelSettings())
+            }
+        } footer: {
+            Text("重启环境后对普通网页生效。WebGL 型号带 Islet Virtual / 前缀，安全上下文可读取内存。加噪会影响网页导出的离线音频，实时播放保持原样。")
+                .fixedSize(horizontal:false,vertical:true)
+        }
+    }
+}
+
+// 仅拒绝定位不需要代理。只有用户明确选择出口定位时，才向内核提供查询结果。
 private struct RegionPanel: View {
     @ObservedObject var store: Store
     @Binding var profile: Profile
@@ -235,8 +266,15 @@ private struct RegionPanel: View {
     var body: some View {
         Form {
             Section("网页定位 · 仅此环境") {
+                if KernelFeed.browsers.contains(profile.browser) || profile.useExitLocation == true {
+                    Toggle("向已获定位授权的网站提供出口 IP 估算位置",isOn:Binding(
+                        get:{profile.useExitLocation == true},set:{profile.useExitLocation = $0}))
+                        .disabled(profile.useExitLocation != true && (profile.proxy == nil || profile.rejectLocationRequests))
+                    Text("需要绑定代理。每次启动查询一次，取 0.1° 网格中心，报告精度 50 公里。实际偏差可能更大。网站仍须获得定位权限。")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
                 Toggle(profile.browser.isGecko ? "禁用网页定位" : profile.browser == .isletChromium ? "拒绝网站定位（包括已授权网站）" : "拒绝新的定位及其他权限弹窗",
-                       isOn:$profile.rejectLocationRequests)
+                       isOn:$profile.rejectLocationRequests).disabled(profile.useExitLocation == true)
                 Text(profile.browser.isGecko
                      ? "下次启动后网页将无法使用定位接口。关闭后仍由浏览器和系统决定是否授权。"
                      : profile.browser == .isletChromium
@@ -324,7 +362,7 @@ private struct KernelPanel: View {
                     Button("恢复默认") { settings = KernelSettings() }
                         .disabled(testing || settings == KernelSettings())
                 }
-                Text("参数随当前环境单独保存。测试只打开专用本地文件，不使用环境代理、首页或浏览数据。常规浏览不应用这些值。")
+                Text("参数随当前环境单独保存。测试只打开专用本地文件，不使用环境代理、首页或浏览数据。日常浏览请在「指纹参数」中设置。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             Section {
@@ -397,6 +435,7 @@ private struct FirefoxPanel: View {
     @Binding var settings: FirefoxPrivacy
     let proxied: Bool
     let custom: Bool
+    let device: KernelSettings
     // 保留旧配置中的 nil，只有用户操作时才写入新字段。
     private func flag(_ property: WritableKeyPath<FirefoxPrivacy,Bool?>) -> Binding<Bool> {
         Binding(get:{ settings[keyPath:property] == true },set:{ settings[keyPath:property] = $0 })
@@ -428,7 +467,7 @@ private struct FirefoxPanel: View {
                     Text("48 kHz").tag(FirefoxPrivacy.SampleRate.video)
                 }.disabled(settings.blockAudio)
                 Picker("WebGL",selection:$settings.graphics) {
-                    Text("保留渲染，关闭调试信息").tag(FirefoxPrivacy.Graphics.limited)
+                    Text(device.gpu.isEmpty ? "保留渲染，关闭调试信息" : "保留渲染，使用虚拟型号").tag(FirefoxPrivacy.Graphics.limited)
                     Text("禁用 WebGL 及 WebGL 2").tag(FirefoxPrivacy.Graphics.disabled)
                 }
                 Picker("CPU 并发报告上限",selection:$settings.cpu) {
@@ -436,7 +475,9 @@ private struct FirefoxPanel: View {
                     Text("最多 4").tag(FirefoxPrivacy.CPU.four)
                     Text("最多 2").tag(FirefoxPrivacy.CPU.two)
                 }
-                LabeledContent("设备内存",value:"Gecko 不提供 deviceMemory")
+                LabeledContent("设备内存",value:device.memory.isEmpty
+                    ? (custom ? "默认不提供，可在指纹参数设置" : "Firefox 不提供 deviceMemory")
+                    : device.memory + " GiB")
                 Toggle("关闭游戏手柄接口",isOn:flag(\.blockGamepads))
                 Toggle("关闭媒体元素的音频输出选择",isOn:flag(\.blockAudioOutput))
             }

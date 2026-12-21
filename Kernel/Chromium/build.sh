@@ -25,6 +25,7 @@ cp LICENSE "$stage/$app/Contents/Resources/Islet-Chromium-LICENSE"
 # 将能力级别和程序一同签名。管理器发现选中旧内核时可在启动前明确提示，
 # 避免未知启动参数被静默忽略后仍向用户承诺已禁用网站定位。
 printf '2' >"$stage/$app/Contents/Resources/IsletPrivacyRevision"
+printf '1' >"$stage/$app/Contents/Resources/IsletVirtualDevice"
 codesign --force --deep --sign - --timestamp=none "$stage/$app"
 codesign --verify --deep --strict "$stage/$app"
 # 验收实际包，仅成功时才替换发行目录。保留上一次应用，便于回退。
