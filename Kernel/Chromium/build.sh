@@ -28,6 +28,7 @@ printf '2' >"$stage/$app/Contents/Resources/IsletPrivacyRevision"
 # 保留旧管理器读取的标识，另签一项能力，避免自动更新后旧环境无法启动。
 printf '1' >"$stage/$app/Contents/Resources/IsletVirtualDevice"
 printf '1' >"$stage/$app/Contents/Resources/IsletGPUModel"
+printf '1' >"$stage/$app/Contents/Resources/IsletGPUIdentity"
 codesign --force --deep --sign - --timestamp=none "$stage/$app"
 codesign --verify --deep --strict "$stage/$app"
 # 验收实际包，仅成功时才替换发行目录。保留上一次应用，便于回退。

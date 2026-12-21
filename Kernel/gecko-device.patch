@@ -140,7 +140,12 @@
        if (!prefLock->IsEmpty()) {
 --- a/dom/webgpu/Adapter.cpp
 +++ b/dom/webgpu/Adapter.cpp
-@@ -14,6 +14,7 @@
+@@ -10,10 +10,12 @@
+ #include "Device.h"
+ #include "Instance.h"
++#include "IsletGPU.h"
+ #include "SupportedFeatures.h"
+ #include "SupportedLimits.h"
  #include "ipc/WebGPUChild.h"
  #include "mozilla/Assertions.h"
  #include "mozilla/ErrorResult.h"
@@ -148,10 +153,29 @@
  #include "mozilla/dom/BindingDeclarations.h"
  #include "mozilla/dom/Promise.h"
  #include "mozilla/dom/WebGPUBinding.h"
-@@ -24,6 +25,16 @@
+@@ -24,6 +26,35 @@
  
  GPU_IMPL_CYCLE_COLLECTION(AdapterInfo, mParent)
  GPU_IMPL_JS_WRAP(AdapterInfo)
++
++// 只读取环境的型号。未设置和未知型号沿用 Gecko 的空字段，
++// 避免把某个环境的自定义名称与本机设备信息拼接在一起。
++static islet_gpu::Match IsletAdapterMatch() {
++  const auto model = StaticPrefs::webgl_islet_virtualModel();
++  return islet_gpu::Lookup(std::string_view(model->BeginReading(), model->Length()));
++}
++
++void AdapterInfo::GetVendor(nsString& s) const {
++  s.AssignASCII(IsletAdapterMatch().vendor);
++}
++
++void AdapterInfo::GetArchitecture(nsString& s) const {
++  s.AssignASCII(IsletAdapterMatch().architecture);
++}
++
++void AdapterInfo::GetDevice(nsString& s) const {
++  s.AssignASCII(IsletAdapterMatch().device);
++}
 +
 +// GPUAdapter.info 与 GPUDevice.adapterInfo 共用此实现。只读环境型号，
 +// 不查询物理设备名称。未设置时保留 Gecko 的空描述，避免泄露硬件信息。
@@ -167,11 +191,17 @@
    // From the spec. at
 --- a/dom/webgpu/Adapter.h
 +++ b/dom/webgpu/Adapter.h
-@@ -60,7 +60,7 @@
-   void GetVendor(nsString& s) const { s = nsString(); }
-   void GetArchitecture(nsString& s) const { s = nsString(); }
-   void GetDevice(nsString& s) const { s = nsString(); }
+@@ -57,10 +57,10 @@
+   /// Changing implementation in a way that increases fingerprinting
+   /// surface? Please create a bug in [Core::Privacy: Anti
+   /// Tracking](https://bugzilla.mozilla.org/enter_bug.cgi?product=Core&component=Privacy%3A%20Anti-Tracking)
+-  void GetVendor(nsString& s) const { s = nsString(); }
+-  void GetArchitecture(nsString& s) const { s = nsString(); }
+-  void GetDevice(nsString& s) const { s = nsString(); }
 -  void GetDescription(nsString& s) const { s = nsString(); }
++  void GetVendor(nsString& s) const;
++  void GetArchitecture(nsString& s) const;
++  void GetDevice(nsString& s) const;
 +  void GetDescription(nsString& s) const;
    uint32_t SubgroupMinSize() const;
    uint32_t SubgroupMaxSize() const;

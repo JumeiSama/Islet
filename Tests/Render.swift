@@ -110,7 +110,7 @@ struct Render {
         sampleProfile.browser = .isletChromium
         try record(EditProfile(store:store,profile:sampleProfile,section:2), NSSize(width:610,height:630),".build/blink.png")
         sampleProfile.browser = .isletGecko
-        sampleProfile.browsingDevice = KernelSettings(gpu:"绘图 A",memory:"12.5",noise:.low)
+        sampleProfile.browsingDevice = KernelSettings(gpu:"NVIDIA GeForce RTX 4090",memory:"12.5",noise:.low)
         try record(EditProfile(store:store,profile:sampleProfile,section:1),
                    NSSize(width:610,height:630),".build/device.png")
         sampleProfile.browsingDevice = KernelSettings()

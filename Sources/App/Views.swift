@@ -726,7 +726,7 @@ struct RootView: View {
                     }
                 }
                 Divider()
-                Text("Islet  0.9.2  ·  Mihomo  1.19.35").fontWeight(.semibold)
+                Text("Islet  0.9.3  ·  Mihomo  1.19.35").fontWeight(.semibold)
                 Label(KernelQA.available ? "Gecko QA 内核已就绪，可在环境中运行本机测试" : "未检测到 Gecko-QA 文件夹",
                       systemImage:KernelQA.available ? "checkmark.circle" : "exclamationmark.circle")
                     .foregroundStyle(KernelQA.available ? Color.sea : Color.secondaryInk)

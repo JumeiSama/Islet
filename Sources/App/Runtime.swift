@@ -203,6 +203,7 @@ final class Store: ObservableObject {
     #if ISLET_TESTS
     // 编译发布版时不会包含此入口。集成测试无需操作用户的真实钥匙串。
     func useTestKey(_ key: SymmetricKey) { keyCache = key }
+    func testBrowserArguments(_ id: UUID) -> [String] { sessions[id]?.browser.arguments ?? [] }
     func simulateCoreExit(_ id: UUID) { sessions[id]?.core?.process.terminate() }
     #endif
     func key() throws -> SymmetricKey {
@@ -361,7 +362,11 @@ final class Store: ObservableObject {
             for (_,link) in reviews { arguments += ["-new-tab",link] }
             s.browser.executableURL = chrome
             #if ISLET_TESTS
-            s.browser.arguments = (profile.browser.isGecko ? ["-headless"] : ["--headless", "--disable-component-update"]) + arguments
+            // 测试套件反复启动不同签名的临时浏览器，不应向登录钥匙串请求日常使用的密钥。
+            // 此参数必须仅在测试编译条件内添加，发布版保留系统加密和授权。
+            let testOptions = profile.browser.isGecko ? ["-headless"] :
+                ["--headless", "--disable-component-update", "--use-mock-keychain"]
+            s.browser.arguments = testOptions + arguments
             #else
             s.browser.arguments = arguments
             #endif

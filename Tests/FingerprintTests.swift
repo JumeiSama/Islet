@@ -25,10 +25,33 @@ extension Tests {
         legacy.browsingDevice.gpu = ""
         try legacy.checkDeviceSupport(executable)
         try Data("1".utf8).write(to:resources.appendingPathComponent("IsletGPUModel"))
+        try rejects("r3 未提供设备 ID") { try p.checkDeviceSupport(executable) }
+        var glOnly = p
+        glOnly.firefoxPrivacy.blockGPU = true
+        try glOnly.checkDeviceSupport(executable)
+        try Data("1".utf8).write(to:resources.appendingPathComponent("IsletGPUIdentity"))
         try p.checkDeviceSupport(executable)
+        let mobile = GPUIdentity("nViDia GeForce RTX-3060 Laptop GPU")
+        let desktop = GPUIdentity("RTX 3060")
+        try check(mobile.vendor == "nvidia" && mobile.architecture == "ampere" &&
+                  mobile.device == "0x2520" && desktop.device == "0x2503" &&
+                  desktop.representative && mobile.representative,"未区分桌面和便携版参考 ID")
+        let apple = GPUIdentity("Apple M2 Pro")
+        try check(apple.vendor == "apple" && apple.architecture == "metal-3" && apple.device.isEmpty,
+                  "Apple 型号不应编造 PCI ID")
+        for invalid in ["AMD RTX 4090","RTX 4090 other","RX 7900 XTX Pro","绘图 A",""] {
+            let unknown = GPUIdentity(invalid)
+            try check(unknown.vendor.isEmpty && unknown.architecture.isEmpty && unknown.device.isEmpty,
+                      "不明确的型号不应推断设备")
+        }
+        print("PASS: WebGPU 型号目录、参考 ID、冲突回退、Apple 设备及 r3 兼容")
         for engine in KernelFeed.browsers {
             var example = p
             example.browser = engine
+            example.browsingDevice.gpu = "AMD Radeon RX 7900 XTX"
+            let metadata = try example.inspectionURL(page).fragment ?? ""
+            try check(metadata.contains("gpuVendor=amd") && metadata.contains("gpuArchitecture=rdna-3") &&
+                      metadata.contains("gpuDevice=0x744c"),"WebGPU 设备对照缺失")
             example.browsingDevice.gpu = "A + B & 30%"
             let query = try example.inspectionURL(page).fragment ?? ""
             try check(query.contains("renderer=A%20%2B%20B%20%26%2030%25") &&
@@ -37,7 +60,7 @@ extension Tests {
             example.firefoxPrivacy.blockGPU = true
             try example.validate()
             let blocked = try example.inspectionURL(page).fragment ?? ""
-            try check(!blocked.contains("gpuModel=") && blocked.contains("renderer="),
+            try check(!blocked.contains("gpuModel=") && !blocked.contains("gpuDevice=") && blocked.contains("renderer="),
                       "禁用 WebGPU 后仍检查型号或使 WebGL 设置失效")
         }
         print("PASS: 双内核 GPU 型号编码、WebGPU 禁用优先及 r2 兼容")
@@ -107,14 +130,17 @@ extension Tests {
                       "单项开关与检测目标不匹配：\(option.rawValue)")
         }
         try browsingDevices(page, storage)
-        if let binary = Browser.isletChromium.binary, Profile.supportsGPUModel(binary) {
+        if let binary = Browser.isletChromium.binary, Profile.supportsGPUIdentity(binary) {
             var web = Profile(name:"日常浏览读数",browser:.isletChromium,proxy:UUID())
-            web.browsingDevice = KernelSettings(gpu:"绘图 A",memory:"12.5",noise:.medium)
+            web.browsingDevice = KernelSettings(gpu:"NVIDIA GeForce RTX 4090",memory:"12.5",noise:.medium)
             let result = try await chrome(web,port:1,storage:storage)
-            try check(result.contains("id=\"checkedCount\">4</b>") &&
+            try check(result.contains("id=\"checkedCount\">7</b>") &&
                       result.range(of:#"id="diffCount"[^>]*>0</b>"#,options:.regularExpression) != nil &&
-                      result.contains(#"id="renderer">绘图 A</dd>"#) &&
-                      result.contains(#"id="gpuModel">绘图 A</dd>"#) && result.contains("12.5 GiB"),
+                      result.contains(#"id="renderer">NVIDIA GeForce RTX 4090</dd>"#) &&
+                      result.contains(#"id="gpuVendor">nvidia</dd>"#) &&
+                      result.contains(#"id="gpuArchitecture">lovelace</dd>"#) &&
+                      result.contains(#"id="gpuDevice">0x2684</dd>"#) &&
+                      result.contains(#"id="gpuModel">NVIDIA GeForce RTX 4090</dd>"#) && result.contains("12.5 GiB"),
                       "管理器启动后 WebGL、WebGPU、内存或离线音频检测未通过")
             print("PASS: Chromium 管理器启动后 GPU 型号在 WebGL 与 WebGPU 一致，内存和离线音频符合配置")
         }

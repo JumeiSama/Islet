@@ -36,7 +36,7 @@ PY
 # 随包附上本次源码入口和本地定制脚本。完整上游第三方声明可在 about:license 查看。
 notice="$app/Contents/Resources/IsletSource"
 mkdir -p "$notice"
-cp "$project"/Kernel/{prepare.sh,environment.sh,mozconfig,compile.sh,customize.py,package.sh,gecko-device.patch,gecko-region.patch} "$notice/"
+cp "$project"/Kernel/{prepare.sh,environment.sh,mozconfig,compile.sh,customize.py,package.sh,gecko-device.patch,gecko-region.patch,IsletGPU.h} "$notice/"
 cp "$project/docs/IsletGecko.md" "$notice/"
 if [[ "${ISLET_GECKO_QA:-0}" == 1 ]]; then
     cp -R "$project/Kernel/QA" "$notice/"
@@ -46,6 +46,7 @@ else
     # 保留旧管理器读取的标识，另签一项能力，避免自动更新后旧环境无法启动。
     printf '1' >"$app/Contents/Resources/IsletVirtualDevice"
     printf '1' >"$app/Contents/Resources/IsletGPUModel"
+    printf '1' >"$app/Contents/Resources/IsletGPUIdentity"
 fi
 cp LICENSE "$notice/UPSTREAM-LICENSE"
 # 仅对当前构建做本机签名，不申请系统权限、不更改 Gatekeeper 或浏览器的沙箱设置。

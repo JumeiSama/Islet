@@ -241,7 +241,10 @@ extension Store {
             // 把随包的 r3 换成 r2，用户主动回退仍走原有的版本选择逻辑。
             let olderGPU = automatic && incoming == original && item.revision < 3
                 && Profile.supportsGPUModel(b.binary)
-            let allowed = incoming >= original && !olderPrivacy && !olderDevice && !olderGPU
+            // r4 与 r3 的上游版本号相同，型号和厂商联动需要单独校验。
+            let olderIdentity = automatic && incoming == original && item.revision < 4
+                && Profile.supportsGPUIdentity(b.binary)
+            let allowed = incoming >= original && !olderPrivacy && !olderDevice && !olderGPU && !olderIdentity
             // 历史版本只能由用户手动切换，旧清单重放不得触发自动降级。
             if !allowed || state.installed.contains(where:{ $0.newer(than:item) }) {
                 state.message = "清单版本低于已知版本，已跳过。"

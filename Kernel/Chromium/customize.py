@@ -134,18 +134,33 @@ edit(webgl, '''      if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
                         String(ContextGL()->GetString(GL_RENDERER)));''')
 
 # 在 Web 绑定使用的描述对象上设置名称。适配器与设备都构造此对象，
-# 因而主线程与 Worker 遵循同一规则。保留 Dawn 的真实能力与设备 ID。
+# 因而主线程与 Worker 遵循同一规则。Dawn 仍使用物理设备的能力和驱动。
 webgpu = blink+'modules/webgpu/gpu_adapter_info.cc'
 anchor = '#include "third_party/blink/renderer/modules/webgpu/gpu_memory_heap_info.h"'
 edit(webgpu, anchor, '#include "base/command_line.h"\n'+anchor)
-edit(webgpu, '      power_preference_(power_preference) {}', '''      power_preference_(power_preference) {
+# r3 已经有完整的 description 逻辑。对其和全新检出使用相同的迁移步骤，
+# 每次按内容比较公共头文件，以便修订型号表时只重编依赖的源文件。
+header = src / (blink+'modules/webgpu/islet_gpu.h')
+catalog = (Path(__file__).resolve().parents[1] / 'IsletGPU.h').read_text()
+if not header.exists() or header.read_text() != catalog:
+    changes[header] = catalog
+edit(webgpu, anchor, anchor+'\n#include "third_party/blink/renderer/modules/webgpu/islet_gpu.h"')
+r3 = '''      power_preference_(power_preference) {
   // 只在创建对象时转换一次，未指定型号则保留上游描述和隐私默认值。
   const auto model = base::CommandLine::ForCurrentProcess()
                          ->GetSwitchValueNative("islet-virtual-gpu");
   if (!model.empty() && model.size() <= 240) {
     description_ = String::FromUtf8(model);
   }
-}''')
+}'''
+r4 = r3.replace('    description_ = String::FromUtf8(model);', '''    description_ = String::FromUtf8(model);
+    // 未知型号不混用物理 GPU 的厂商和架构。未配置时保留全部原值。
+    const auto match = islet_gpu::Lookup(model);
+    vendor_ = String::FromUtf8(match.vendor);
+    architecture_ = String::FromUtf8(match.architecture);
+    device_ = String::FromUtf8(match.device);''')
+old = r3 if r3 in (src / webgpu).read_text() else '      power_preference_(power_preference) {}'
+edit(webgpu, old, r4)
 
 audio = blink+'modules/webaudio/offline_audio_destination_handler.cc'
 edit(audio, '#include <algorithm>', '''#include <algorithm>

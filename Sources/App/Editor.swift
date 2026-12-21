@@ -153,7 +153,7 @@ struct EditProfile: View {
     private var parameters: some View {
         Form {
             if KernelFeed.browsers.contains(profile.browser) {
-                BrowsingDeviceFields(settings:$profile.browsingDevice)
+                BrowsingDeviceFields(settings:$profile.browsingDevice, blocked:profile.webGPUBlocked)
             }
             Section("语言与地区") {
                 Picker("首选语言",selection:$profile.language) {
@@ -207,10 +207,18 @@ struct EditProfile: View {
 
 private struct BrowsingDeviceFields: View {
     @Binding var settings: KernelSettings
+    let blocked: Bool
 
     var body: some View {
         Section {
             TextField("GPU 型号",text:$settings.gpu,prompt:Text("留空使用内核默认值"))
+            if !settings.gpu.trimmed.isEmpty {
+                LabeledContent("WebGPU 匹配") {
+                    Text(blocked ? "已禁用，仅 WebGL 使用该型号" : GPUIdentity(settings.gpu.trimmed).summary)
+                        .foregroundStyle(.secondary).textSelection(.enabled)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
+            }
             TextField("内存容量（GiB）",text:$settings.memory,prompt:Text("0.25 至 1024，例如 12.5"))
             Picker("离线音频加噪",selection:$settings.noise) {
                 ForEach(OfflineExperiment.Noise.allCases,id:\.self) { level in
@@ -225,7 +233,7 @@ private struct BrowsingDeviceFields: View {
                     .buttonStyle(.link).disabled(settings == KernelSettings())
             }
         } footer: {
-            Text("重启环境后对普通网页生效。WebGL 与已启用的 WebGPU 共用所填型号。安全上下文可读取内存。加噪会影响网页导出的离线音频，实时播放保持原样。")
+            Text("重启环境后对普通网页生效。WebGPU 按型号匹配厂商、架构与设备 ID。多种 ID 对应同一型号时使用固定参考值。安全上下文可读取内存。加噪会影响网页导出的离线音频，实时播放保持原样。")
                 .fixedSize(horizontal:false,vertical:true)
         }
     }

@@ -17,6 +17,10 @@ if [[ "${ISLET_GECKO_QA:-0}" != 1 ]] && ! git apply -R --check "$device" 2>/dev/
     git apply --check "$device"
     git apply "$device"
 fi
+# 将同一份型号表放在使用它的源文件旁，避免开发机绝对路径进入发行构建。
+if [[ "${ISLET_GECKO_QA:-0}" != 1 ]] && ! cmp -s "$project/Kernel/IsletGPU.h" dom/webgpu/IsletGPU.h; then
+    cp "$project/Kernel/IsletGPU.h" dom/webgpu/
+fi
 region="$project/Kernel/gecko-region.patch"
 if ! git apply -R --check "$region" 2>/dev/null; then
     git apply --check "$region"

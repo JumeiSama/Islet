@@ -134,6 +134,12 @@ extension Tests {
             await store.start(probe)
             try await Task.sleep(nanoseconds:750_000_000)
             try check(store.states[probe.id] == "运行中","更新后无法启动独立环境")
+            if engine == .isletChromium {
+                let plan = try LaunchPlan(profile:probe,directory:storage.root,landing:feed,localPort:nil)
+                try check(store.testBrowserArguments(probe.id).contains("--use-mock-keychain") &&
+                          !plan.arguments.contains("--use-mock-keychain"),"测试和日常启动的钥匙串未隔离")
+                print("PASS: Chromium 临时启动与日常钥匙串隔离")
+            }
             var denied = false
             do { try await store.activate(engine,nil) } catch { denied = true }
             try check(denied && store.track(engine).active == release,"运行中发生切换")

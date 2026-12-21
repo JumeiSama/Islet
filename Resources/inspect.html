@@ -348,6 +348,9 @@ footer svg { width: 17px; height: 17px; margin-top: 2px }
         <div><dt>WebGPU</dt><dd id="gpu">—</dd></div>
         <div><dt>WebGPU 适配器</dt><dd id="adapter">未请求</dd></div>
         <div><dt>WebGPU 型号<small>description</small></dt><dd id="gpuModel">未请求</dd></div>
+        <div><dt>WebGPU 厂商<small>vendor</small></dt><dd id="gpuVendor">未请求</dd></div>
+        <div><dt>WebGPU 架构<small>architecture</small></dt><dd id="gpuArchitecture">未请求</dd></div>
+        <div><dt>WebGPU 设备 ID<small>device</small></dt><dd id="gpuDevice">未请求</dd></div>
         <div><dt>WebXR</dt><dd id="xr">—</dd></div>
         <div><dt>计算压力 API</dt><dd id="pressure">—</dd></div>
         <div><dt>WebRTC</dt><dd id="rtc">—</dd></div>
@@ -804,6 +807,9 @@ const fields = {
   offline: {off:'离线音频不可用'},
   renderer: {},
   gpuModel: {},
+  gpuVendor: {allowEmpty:true},
+  gpuArchitecture: {allowEmpty:true},
+  gpuDevice: {allowEmpty:true},
   noiseDB: {label:'噪声电平'},
   audioRate: {label:'采样率'},
   debug: {off:'保留至少一版 WebGL 且均不可获取调试扩展', on:'至少一版可获取调试扩展'},
@@ -831,7 +837,8 @@ const fields = {
 };
 
 function matches(key, actual, expected) {
-  if (actual == null || expected === '') return false;
+  // 空字符串和读不到属性含义不同。Apple 没有可按商品名确定的 PCI ID。
+  if (actual == null || (expected === '' && !fields[key]?.allowEmpty)) return false;
   if (key === 'noiseDB') return ['-72','-54','-36'].includes(expected) &&
       Number.isFinite(actual) && Math.abs(actual - Number(expected)) <= 0.25;
   if (key === 'memory' && typeof actual === 'number') {
@@ -1052,11 +1059,13 @@ function refresh() {
     })().catch(() => { if (cycle === capabilities) show('noiseDB','渲染失败'); });
   }
   show('adapter', '未请求');
-  show('gpuModel', '未请求');
+  const gpuKeys = {gpuModel:'description', gpuVendor:'vendor', gpuArchitecture:'architecture', gpuDevice:'device'};
+  const gpuStatus = text => Object.keys(gpuKeys).forEach(id => show(id,text));
+  gpuStatus('未请求');
   const params = new URLSearchParams(location.hash.slice(1));
   const checkModel = params.has('gpuModel') && params.get('adapter') !== 'off';
   if (params.get('adapter') === 'off' || checkModel) {
-    if (checkModel) show('gpuModel', '读取中…');
+    if (checkModel) gpuStatus('读取中…');
     show('adapter', '验证中…');
     const timeout = new Promise((_, reject) => setTimeout(reject, 4000));
     const request = Promise.resolve().then(() => navigator.gpu ? navigator.gpu.requestAdapter() : null);
@@ -1066,14 +1075,17 @@ function refresh() {
       show('adapter', adapter ? '可用' : '不可用');
       if (checkModel) {
         // 型号必须从适配器读取，URL 片段只作为 compare 的期望值。
-        cycle.results.gpuModel = adapter?.info?.description ?? null;
-        show('gpuModel', cycle.results.gpuModel || (adapter ? '无描述' : '无可用适配器'));
+        for (const [key, property] of Object.entries(gpuKeys)) {
+          const value = adapter?.info?.[property] ?? null;
+          cycle.results[key] = value;
+          show(key, value === '' ? '（空值）' : value ?? (adapter ? '未暴露' : '无可用适配器'));
+        }
       }
       update();
     }).catch(() => {
       if (cycle !== capabilities) return;
       show('adapter', '未验证');
-      if (checkModel) show('gpuModel', '未验证');
+      if (checkModel) gpuStatus('未验证');
     });
   }
   showExperiment();

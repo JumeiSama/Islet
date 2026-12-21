@@ -13,20 +13,21 @@ export CLANG_MODULE_CACHE_PATH="$PWD/.build/ModuleCache" SWIFT_MODULECACHE_PATH=
 dep=.build/deps
 version=v1.19.35
 download() {
-  local url=$1 digest=$2 dest=$3
+  # 编译和测试可并行。各自验证完整的临时文件后再交给共享缓存，避免覆盖对方的下载。
+  local url=$1 digest=$2 dest=$3 part="$tmp/download.part"
   if [[ ! -f "$dest" ]] || ! echo "$digest  $dest" | shasum -a 256 -c - >/dev/null 2>&1; then
-    curl -fLsS --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 300 "$url" -o "$dest.part"
-    echo "$digest  $dest.part" | shasum -a 256 -c -
-    mv "$dest.part" "$dest"
+    curl -fLsS --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 20 --max-time 300 "$url" -o "$part"
+    echo "$digest  $part" | shasum -a 256 -c -
+    mv "$part" "$dest"
   fi
 }
 download "https://github.com/MetaCubeX/mihomo/releases/download/$version/mihomo-darwin-arm64-$version.gz" \
   82964a173f0c8741e22cf361dd9b78da1e8840c02ec0a1af6b5aa849a684aed7 "$dep/core.gz"
 download https://pyyaml.org/download/libyaml/yaml-0.2.5.tar.gz \
   c642ae9b75fee120b2d96c712538bd2cf283228d2337df2cf2988e3c02678ef4 "$dep/yaml-0.2.5.tar.gz"
-gzip -dc "$dep/core.gz" > "$dep/mihomo.tmp"
-chmod 755 "$dep/mihomo.tmp"
-mv "$dep/mihomo.tmp" "$dep/mihomo"
+gzip -dc "$dep/core.gz" > "$tmp/mihomo.tmp"
+chmod 755 "$tmp/mihomo.tmp"
+mv "$tmp/mihomo.tmp" "$dep/mihomo"
 yaml="$tmp/yaml-0.2.5"
 tar -xzf "$dep/yaml-0.2.5.tar.gz" -C "$tmp"
 # 从校验过的源码静态链接，避免依赖本机 Homebrew 路径，或把其他系统的部署版本带入应用。
@@ -38,17 +39,21 @@ for file in "$yaml"/src/*.c; do
   fi
 done
 xcrun clang -Wall -Wextra -O2 -I"$yaml/include" -c Sources/Core/Ports.c -o "$tmp/obj/Ports.o"
+# 与两个浏览器共享型号表，不在 Swift 中额外维护一份易漂移的型号映射。
+xcrun clang++ -std=c++17 -Wall -Wextra -O2 -I"$yaml/include" -c Sources/Core/GPU.cpp -o "$tmp/obj/GPU.o"
 [[ ${1:-} != core ]] || exit 0
 # Swift 驱动可能忽略环境中的部署版本，默认链接到编译机的系统版本。
 # 所有入口显式使用相同的目标，编译时也能发现超出最低系统版本的 API。
 common=(-target "arm64-apple-macosx${MACOSX_DEPLOYMENT_TARGET}" Sources/Shared/{ReleaseNumber,ExtensionPolicy}.swift Sources/Core/Clash.swift Sources/App/{Fingerprint,Firefox,ProxyRegion,KernelQA,Management,Workspace,KernelUpdates,ProfileOps,LocalService,ProxyTools,Vault,WindowTools,Sheets,AddonTools}.swift -swift-version 5 -parse-as-library -import-objc-header Sources/Core/IsletCore.h
-        "$tmp"/obj/*.o -I"$yaml/include" -framework Security -framework AppKit)
+        "$tmp"/obj/*.o -lc++ -I"$yaml/include" -framework Security -framework AppKit)
 if [[ ${1:-} == render ]]; then
   xcrun swiftc -D ISLET_RENDER "${common[@]}" Sources/App/{Model,Runtime,Subscription,Controls,Views,ManagementViews,WorkspaceViews,ProfileOpsViews,ProxyToolsViews,VaultViews,WindowToolsViews,SheetsViews,AddonToolsViews,Editor}.swift Tests/Render.swift -o "$tmp/Render"
   "$tmp/Render"
   exit 0
 fi
 if [[ ${1:-} == test ]]; then
+  xcrun clang++ -std=c++17 -Wall -Wextra Tests/GPUCatalog.cpp -o "$tmp/GPUCatalog"
+  "$tmp/GPUCatalog"
   xcrun swiftc -D ISLET_TESTS "${common[@]}" Sources/App/{Model,Runtime,Subscription}.swift Tests/{Tests,FingerprintTests,ProxyRegionTests,FirefoxTests,ManagementTests,WorkspaceTests,ProfileOpsTests,ProxyToolsTests,VaultTests,WindowToolsTests,SheetsTests,AddonToolsTests}.swift -o .build/Tests
   .build/Tests
   exit 0

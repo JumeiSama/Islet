@@ -1,12 +1,12 @@
-# Islet 屿境浏览器 v0.9.2 · macOS 双内核版
+# Islet 屿境浏览器 v0.9.3 · macOS 双内核版
 
 [发行页](https://github.com/JumeiSama/Islet/releases/latest) · [双内核版](https://github.com/JumeiSama/Islet/releases/latest/download/Islet-Dual-macOS-arm64.zip) · [管理器独立包](https://github.com/JumeiSama/Islet/releases/latest/download/Islet-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/latest/download/SHA256SUMS.txt) · [全部版本](https://github.com/JumeiSama/Islet/releases) · [官网](https://jumeisama.github.io/Islet/)
 
-管理器版本 **0.9.2（构建 14）**，适用于 Apple 芯片 Mac，要求 macOS 14 或更高版本。上方链接指向最新正式版，下载时请核对版本号和附件校验值。
+管理器版本 **0.9.3（构建 15）**，适用于 Apple 芯片 Mac，要求 macOS 14 或更高版本。上方链接指向最新正式版，下载时请核对版本号和附件校验值。
 
 双内核版的打包目标包含 IsletGecko 162.0.1、IsletChromium 162.0.8228.0 和独立的 Gecko QA。已有兼容浏览器时可选管理器独立包。两种打包方式均内置 Mihomo，使用本机临时签名（ad hoc），未经 Apple 公证。
 
-面向 Apple Silicon Mac 的本地多环境管理器。用 Swift、SwiftUI、AppKit 编写，YAML 语法解析依赖 libyaml，少量 C 代码调用 Darwin 套接字和进程接口。管理器不使用 C++。可选的 [IsletGecko 自编译内核](docs/IsletGecko.md) 依赖上游 C++ 和 Rust。每个绑定了代理的浏览器环境都有单独的 Mihomo 进程，未绑定的环境使用系统网络。
+面向 Apple Silicon Mac 的本地多环境管理器。用 Swift、SwiftUI、AppKit 编写，YAML 语法解析依赖 libyaml，少量 C 代码调用 Darwin 套接字和进程接口。管理器通过一层 C 接口复用内核的 GPU 型号表（C++17），其余业务逻辑仍在 Swift 中。可选的 [IsletGecko 自编译内核](docs/IsletGecko.md) 依赖上游 C++ 和 Rust。每个绑定了代理的浏览器环境都有单独的 Mihomo 进程，未绑定的环境使用系统网络。
 
 [在线预览六套外观](https://jumeisama.github.io/Islet/#workspace) · [品牌图形](Design/Preview/logo.png) · [设计说明](Design/README.md) · [外观对照](Design/Preview/themes.png)
 
@@ -14,17 +14,23 @@
 
 侧栏可按分组查看环境。点击当前分组后新建环境会自动带入分组。可用 ⌘F 搜索，⌘N 新建环境，⌃⌘S 切换侧栏。勾选已停止的环境后点「修改所选」可直接进入批量修改，当前列表中不可见的环境会从主表选择中移除。
 
-## 0.9.2 日常浏览设置
+## 0.9.3 日常浏览设置
 
 在「基本信息」选择随包 IsletGecko 或 IsletChromium，打开「指纹参数 → 日常浏览 · 虚拟设备」。每个环境单独保存，保存后重启环境。旧版「内核 QA」和「离线演示」的值不会自动启用。若曾关闭相应接口，先到「隐私保护」取消禁用。选择「恢复内核默认值」并重启可撤销设置。
 
 | 设置 | 网页能读到的结果 |
 | --- | --- |
-| GPU 型号 | WebGL 1、2 的渲染器和已启用的调试扩展直接返回所填型号。WebGPU 的 `adapter.info.description` 与 `device.adapterInfo.description` 同步使用该型号。厂商、架构、设备 ID、实际驱动及运算能力不变 |
+| GPU 型号 | WebGL 1、2 的渲染器和已启用的调试扩展直接返回所填型号。WebGPU 的 `adapter.info.description` 与 `device.adapterInfo.description` 同步使用该型号。同时匹配 WebGPU 的 `vendor`、`architecture` 和 `device`，不改变物理驱动及运算能力 |
 | 内存容量 | 安全上下文和专用 Worker 的 `navigator.deviceMemory` 返回指定 GiB 数。可填 0.25 至 1024，须能精确换算为整数 MiB。Chromium 的设备内存请求头沿用同一报告值 |
 | 离线音频加噪 | `OfflineAudioContext` 在渲染阶段加入 −72、−54 或 −36 dBFS 白噪声。每次渲染独立生成，读取同一结果不会重复叠加。导出的音频也会包含噪声，实时播放不变 |
 
-**升级已有环境**　请在「基本信息」选择 0.9.2 随包内核或 r3 更新包。使用 r1、r2 的环境若填写了 GPU 型号，启动时会提示切换。WebGPU 若已禁用会保持禁用。要同时检查两项，在「隐私保护」允许 WebGPU 后点击「保存并检测」，核对 WebGL 型号与 WebGPU 型号。清空型号并重启可恢复默认值。
+**升级已有环境**　请选用 0.9.3 随包内核或 r4 更新包。已锁定到 r3 的环境仍可在禁用 WebGPU 时自定义 WebGL 型号。允许 WebGPU 后，在「指纹参数 → 日常浏览 · 虚拟设备」输入型号，点「保存并检测」查看实测结果。清空并重启可恢复上游默认值。
+
+**如何填写型号**　目录含 180 个条目，覆盖部分 GeForce GTX / RTX、Radeon RX、Intel Arc 和 Apple M 系列。可输入 `NVIDIA GeForce RTX 4090` 或 `RTX 4090`，匹配结果均为 `nvidia · lovelace · 0x2684`。大小写、空格和连字符不影响查找。请保留 Ti、Super 和 Laptop GPU 等后缀。不要粘贴整段驱动或 ANGLE 描述。
+
+- 50 个条目有多个候选 ID，使用界面标注的固定参考值。Apple M 系列返回 `apple`、`metal-3`，设备 ID 留空。未收录或品牌冲突的型号仅返回所填描述，三个附加字段留空。
+- 匹配范围限于 WebGPU 的标准信息字段。设备特性、限制、物理性能和 WebGL 厂商字段不会随之变化。
+- 正常使用时 IsletChromium 通过 macOS 钥匙串保护本地数据。首次启动或内核签名变更后，系统可能请求授权访问 `IsletChromium Safe Storage`。只在确认启动来源后决定是否授权，不要删除该条目。自动回归测试仅使用隔离的临时钥匙串。
 
 ![日常浏览虚拟设备设置](docs/日常浏览.png)
 

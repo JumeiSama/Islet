@@ -45,7 +45,9 @@ async function webGPU() {
     if (new Uint32Array(buffer.getMappedRange())[0] !== 123456) throw Error('WebGPU 缓冲区数据错误');
     buffer.unmap();
     buffer.destroy();
-    return [adapter.info.description, device.adapterInfo.description];
+    // 分别读取适配器和设备，不能用相同对象的两次读取代替两个接口。
+    const read = ({description,vendor,architecture,device}) => ({description,vendor,architecture,device});
+    return [read(adapter.info), read(device.adapterInfo)];
   } finally {
     device.destroy();
   }
@@ -102,10 +104,11 @@ class Site(BaseHTTPRequestHandler):
         self.server.done.set()
 
 
-def run(app, profile, model, mib, db):
+def run(app, profile, model, mib, db, vendor='', architecture='', device=''):
     gecko = app.name == 'IsletGecko.app'
     assert (app/'Contents/Resources/IsletVirtualDevice').read_bytes() == b'1'
     assert (app/'Contents/Resources/IsletGPUModel').read_bytes() == b'1'
+    assert (app/'Contents/Resources/IsletGPUIdentity').read_bytes() == b'1'
     with ThreadingHTTPServer(('127.0.0.1',0),Site) as site:
         site.done = threading.Event()
         threading.Thread(target=site.serve_forever,daemon=True).start()
@@ -143,12 +146,13 @@ def run(app, profile, model, mib, db):
                     child.wait()
             site.shutdown()
         result = site.result
-        print(app.name, result, file=sys.stderr, flush=True)
+        print(app.name, model or 'default', result.get('error',''), file=sys.stderr, flush=True)
         assert 'error' not in result, result
         assert result['live'] and len(result['gpu']) == 2
         if model:
             assert result['gpu'] == [[model]*2]*2
-            assert result['webgpu'] == [[model]*2]*2
+            expected = dict(description=model,vendor=vendor,architecture=architecture,device=device)
+            assert result['webgpu'] == [[expected]*2]*2, (model,result['webgpu'])
         else:
             assert all(len(pair)==2 for pair in result['webgpu'])
         assert result['memory'][0] == result['memory'][1]
@@ -163,11 +167,27 @@ def run(app, profile, model, mib, db):
 def verify(app):
     # 同一目录重启，交替启用、分别覆盖、恢复默认值，确保没有旧偏好残留。
     with tempfile.TemporaryDirectory() as folder:
-        cases = [('',0,0),('绘图 A',12800,-72),('B 2 / A+B & 100%',32768,-54),('',256,-36),('',0,0)]
+        # 预期值独立列出，不从产品目录反推，防止两个内核共同出错却通过验证。
+        cases = [
+            ('',0,0),
+            ('NVIDIA GeForce RTX 4090',12800,-72,'nvidia','lovelace','0x2684'),
+            ('AMD Radeon RX 7900 XTX',32768,-54,'amd','rdna-3','0x744c'),
+            ('Intel Arc A770',256,-36,'intel','gen-12hp','0x56a0'),
+            ('Apple M2 Pro',0,0,'apple','metal-3',''),
+            ('RTX 3060',0,0,'nvidia','ampere','0x2503'),
+            ('GeForce RTX-3060 Laptop GPU',0,0,'nvidia','ampere','0x2520'),
+            ('绘图 A',12800,-72),
+            ('B 2 / A+B & 100%',32768,-54),
+            ('AMD RTX 4090',0,0),
+            ('rx 9070 xt',0,0,'amd','rdna-4','0x7550'),
+            ('Intel Arc B580',0,0,'intel','xe-2hpg','0xe20b'),
+            ('RTX 5070',0,0,'nvidia','blackwell','0x2f04'),
+            ('',256,-36),('',0,0)
+        ]
         values = [run(app,Path(folder),*data) for data in cases]
         assert values[0] == values[-1]
         # 报告对外发布，只保留指定的虚拟配置，不包含验收机器的真实硬件。
-        for value, (model, mib, db) in zip(values,cases):
+        for value, (model, mib, db, *_) in zip(values,cases):
             if not model:
                 value['gpu'] = 'default'
                 value['webgpu'] = 'default'

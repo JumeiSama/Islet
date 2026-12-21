@@ -1,14 +1,27 @@
-# Islet v0.9.2（macOS）与 AdsPower 功能对比
+# Islet v0.9.3（macOS）与 AdsPower 功能对比
 
-Islet 一栏按 0.9.2（构建 14）的工作区代码整理。具体入口和操作见[版本与部署](版本与部署.md)。这里描述代码支持的范围，不作为本版编译、安装或实机验收记录。
+Islet 一栏按 0.9.3（构建 15）的工作区代码整理。具体入口和操作见[版本与部署](版本与部署.md)。这里描述代码支持的范围，不作为本版编译、安装或实机验收记录。
 
-AdsPower 一栏沿用此前整理的官方帮助和 Local API 文档链接。本次未重新核对其版本、平台或套餐，也未登录客户端逐项验证。功能名称相近不能说明实现方式、覆盖范围或效果相同。
+2026 年 12 月 21 日重新核对 AdsPower 官方帮助中心及 Local API 文档。未登录 AdsPower 逐项实测，具体可用范围还受套餐、平台和内核版本影响。本文不对网站识别效果作推断。
+
+## 主要差异
+
+| 领域 | Islet 当前边界 | AdsPower 官方说明 |
+| --- | --- | --- |
+| 团队和跨机协作 | 本机资料库，无成员角色、按成员授权、环境分享和登录状态迁移 | [成员和权限](https://help.adspower.com/docs/members)、[环境分享](https://help.adspower.com/docs/Profile_Sharing)、[缓存同步及本地快照](https://help.adspower.com/docs/Cache-Data)，缓存管理限 SunBrowser |
+| 云端运行 | 浏览器和 Mihomo 在本机执行 | [云浏览器](https://help.adspower.com/docs/Open-Profiles-with-Cloud-Browser)可远程运行环境，受权限、积分、代理、并发数和内核版本约束 |
+| 工作流和接口 | 本机 API 支持状态、列表和启停，不能通过接口创建或编辑环境，未提供 RPA 流程和任务调度 | [Local API](https://localapi-doc-en.adspower.com/docs/Rdw7Iu)支持配置读写及环境创建，[RPA](https://help.adspower.com/docs/rpa)支持流程、定时执行和任务日志 |
+| 多窗口操作 | 前台面板发送指定操作，切出管理器后停止。跨窗口键鼠投递尚未实机验收 | [同步器](https://help.adspower.com/docs/synchronizer)可跟随主浏览器窗口操作，限 Windows 和 macOS 上的 SunBrowser |
+| 设备和地区配置 | 两个内核共用型号目录，无法单独指定 WebGL 厂商。定位为授权后的出口估算，未提供任意坐标和精度配置 | [API 参数](https://localapi-doc-en.adspower.com/docs/Awy6Dg)包括 WebGL 厂商与渲染器、指定坐标、精度、字体、媒体数量、语音和 ClientRects |
+| 模板和扩展 | 有本机模板与归档，安装和授权仍在浏览器完成 | 支持[环境模板](https://help.adspower.com/docs/Profile-Templates)和 [SunBrowser 团队扩展](https://help.adspower.com/docs/extensions) |
+
+**GPU 对照**　AdsPower [帮助中心](https://help.adspower.com/docs/browser_fingerprint)说明 WebGPU 可跟随 WebGL、使用真实值或禁用，所查文档没有给出逐型号的设备 ID 表。Islet r4 根据所填型号匹配 180 个条目，50 个多 ID 条目采用参考值。两款软件的型号覆盖与返回值是否相同尚未验证。
 
 ## 三项重点能力
 
-| 功能 | Islet 常规浏览 | Islet 本机内核测试 | AdsPower 既有资料 |
+| 功能 | Islet 常规浏览 | Islet 本机内核测试 | AdsPower 官方资料 |
 | --- | --- | --- | --- |
-| GPU 型号 | 双内核 WebGL 1、2 渲染器和 WebGPU 适配器、设备的 description 共用自定义型号，无附加前缀 | WebGL 1 和 2 的 RENDERER 会返回带 Islet QA 标记的型号。未修改实际驱动、WebGPU 或调试扩展 | [指纹配置](https://localapi-doc-en.adspower.com/docs/Awy6Dg)包含 WebGL 厂商、渲染器及 WebGPU 选项 |
+| GPU 型号 | 双内核 WebGL 1、2 渲染器和 WebGPU 适配器、设备的 description 共用自定义型号，同步厂商、架构和可确定的设备 ID。未知型号的三个附加字段留空 | WebGL 1 和 2 的 RENDERER 会返回带 Islet QA 标记的型号。未修改实际驱动、WebGPU 或调试扩展 | [指纹配置](https://localapi-doc-en.adspower.com/docs/Awy6Dg)包含 WebGL 厂商、渲染器及 WebGPU 选项 |
 | 内存容量 | 两个内核都支持安全上下文与 Worker 的设备内存配置，单位为 GiB | 仅顶层测试文档的 Navigator 接口返回设定值。范围为 0.25 至 1024 GiB，须能表示为整数 MiB | [设备内存配置](https://localapi-doc-en.adspower.com/docs/Awy6Dg)提供跟随本机及指定容量档位 |
 | 离线音频 | 双内核可在离线渲染时加入三档白噪声，普通网页和导出均生效 | 在 OfflineAudioContext 渲染缓冲区上叠加可复现的白噪声。可选关闭、−72、−54、−36 dBFS，所有通道合计最多 480000 个样本 | [音频配置](https://localapi-doc-en.adspower.com/docs/Awy6Dg)提供音频指纹选项。公开说明不足以确认其算法、强度或覆盖范围与 Islet 一致 |
 
@@ -18,7 +31,7 @@ AdsPower 一栏沿用此前整理的官方帮助和 Local API 文档链接。本
 
 ## 其他能力
 
-| 功能 | Islet 0.9.2 | AdsPower |
+| 功能 | Islet 0.9.3 | AdsPower |
 | --- | --- | --- |
 | 内核与更新 | 原生 Swift 管理器。可选自编译 Gecko 162.0.1、IsletChromium 162.0.8228.0（双内核包）或本机 Chrome、Chromium、Brave、Edge、Firefox 等。常规双内核支持本地或 HTTPS 签名源、自动更新与回退。默认更新源为 GitHub 最新正式版。常规双内核环境可跟随全局、选择随包版或固定已安装版本 | [SunBrowser 和 FlowerBrowser](https://help.adspower.com/docs/creating_browser_profiles)分别基于 Chrome 和 Firefox，支持[版本管理](https://help.adspower.com/docs/personal_settings) |
 | 平台 | 面向 Apple 芯片 Mac，管理器要求 macOS 14 或更高版本 | [系统要求](https://help.adspower.com/docs/system_requirements)覆盖 Windows、macOS、Linux，部分功能有平台限制 |

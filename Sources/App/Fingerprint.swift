@@ -109,6 +109,28 @@ struct Fingerprint: Codable, Equatable {
     }
 }
 
+// 配置只保存原始型号。切换环境时重新解析，避免缓存的旧厂商或旧设备 ID 串入新环境。
+struct GPUIdentity {
+    let vendor: String
+    let architecture: String
+    let device: String
+    let representative: Bool
+
+    init(_ model: String) {
+        let match = model.withCString { ISMatchGPU($0) }
+        vendor = String(cString:match.vendor)
+        architecture = String(cString:match.architecture)
+        device = String(cString:match.device)
+        representative = match.representative
+    }
+
+    var summary: String {
+        if vendor.isEmpty { return "未收录该型号，厂商、架构和设备 ID 留空" }
+        let id = device.isEmpty ? "无统一 PCI ID" : device + (representative ? "（参考 ID）" : "")
+        return [vendor, architecture, id].joined(separator:" · ")
+    }
+}
+
 extension Profile {
     // 普通浏览只读取 virtualDevice。禁用接口和设置数值发生冲突时让用户
     // 明确选择，不能悄悄解除既有保护，也不能让填好的值静默失效。
@@ -146,12 +168,20 @@ extension Profile {
     static func supportsGPUModel(_ binary:URL?) -> Bool {
         supports("IsletGPUModel", in:binary)
     }
+    static func supportsGPUIdentity(_ binary:URL?) -> Bool {
+        supports("IsletGPUIdentity", in:binary)
+    }
+    var webGPUBlocked: Bool {
+        (browser.isGecko ? firefoxPrivacy.blockGPU : fingerprint.blockWebGPU) == true
+    }
     func checkDeviceSupport(_ binary: URL) throws {
         if (activeDevice != KernelSettings() || useExitLocation == true) && !Self.supportsVirtualDevice(binary) {
             throw Problem("当前内核不支持虚拟设备或出口定位。请在基本信息中选择新版随包内核。")
         }
-        if !activeDevice.gpu.isEmpty && !Self.supportsGPUModel(binary) {
-            throw Problem("当前内核不支持同步 WebGL 与 WebGPU 型号。请在基本信息中选择 0.9.2 随包内核或 r3 更新包。")
+        // 已关闭 WebGPU 的旧环境仍可使用 r3 的 WebGL 型号，无需为此强制更新。
+        if !activeDevice.gpu.isEmpty && (!Self.supportsGPUModel(binary) ||
+            (!webGPUBlocked && !Self.supportsGPUIdentity(binary))) {
+            throw Problem("当前内核不支持所需的 GPU 型号联动。请在基本信息中选择 0.9.3 随包内核或 r4 更新包。")
         }
     }
 
@@ -233,8 +263,11 @@ extension Profile {
         if !device.gpu.isEmpty {
             expected.append(("renderer",device.gpu))
             // 尊重用户已有的 WebGPU 禁用项。只有启用时才申请适配器并核对名称。
-            let blocked = browser.isGecko ? firefoxPrivacy.blockGPU : fp.blockWebGPU
-            if blocked != true { expected.append(("gpuModel",device.gpu)) }
+            if !webGPUBlocked {
+                let match = GPUIdentity(device.gpu)
+                expected += [("gpuModel",device.gpu), ("gpuVendor",match.vendor),
+                             ("gpuArchitecture",match.architecture), ("gpuDevice",match.device)]
+            }
         }
         if !device.memory.isEmpty { expected.append(("memory",device.memory)) }
         if device.noise != .off { expected.append(("noiseDB",String(device.noise.rawValue))) }
@@ -248,7 +281,7 @@ extension Profile {
         // 只在本地文件的 fragment 附加用户指定的预期值。逐字段转义，尤其不能让
         // UA 中的 +、&、# 在 URLSearchParams 里变为空格、多个字段或新的片段。
         let safe = CharacterSet(charactersIn:"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        let parts = try expected.filter { !$0.1.isEmpty }.map { key, value -> String in
+        let parts = try expected.filter { !$0.1.isEmpty || ["gpuVendor","gpuArchitecture","gpuDevice"].contains($0.0) }.map { key, value -> String in
             guard let escaped = value.addingPercentEncoding(withAllowedCharacters:safe) else {
                 throw Problem("无法编码检测参数。")
             }
