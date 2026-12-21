@@ -43,7 +43,9 @@ if [[ "${ISLET_GECKO_QA:-0}" == 1 ]]; then
 else
     # 只允许包含当前地区提供方的完整常规构建标记为可用。
     LC_ALL=C grep -aq 'ISLET_COARSE_LOCATION' "$ROOT/obj/dist/bin/XUL" || exit 1
+    # 保留旧管理器读取的标识，另签一项能力，避免自动更新后旧环境无法启动。
     printf '1' >"$app/Contents/Resources/IsletVirtualDevice"
+    printf '1' >"$app/Contents/Resources/IsletGPUModel"
 fi
 cp LICENSE "$notice/UPSTREAM-LICENSE"
 # 仅对当前构建做本机签名，不申请系统权限、不更改 Gatekeeper 或浏览器的沙箱设置。

@@ -293,7 +293,7 @@ footer svg { width: 17px; height: 17px; margin-top: 2px }
       </dl>
       <p class="guide"><strong>怎样判断 WebGL 保留渲染？</strong>
         至少一版能创建上下文，且所有可用版本都无法获取调试扩展，才符合 Firefox 的 debug=off。<br>
-        本页只检查 WEBGL_debug_renderer_info 是否可获取，不读取显卡厂商或型号。</p>
+        型号取自 WebGL 的 RENDERER。调试扩展只检查是否可用。</p>
     </section>
     <section>
       <h2>
@@ -347,6 +347,7 @@ footer svg { width: 17px; height: 17px; margin-top: 2px }
       <dl>
         <div><dt>WebGPU</dt><dd id="gpu">—</dd></div>
         <div><dt>WebGPU 适配器</dt><dd id="adapter">未请求</dd></div>
+        <div><dt>WebGPU 型号<small>description</small></dt><dd id="gpuModel">未请求</dd></div>
         <div><dt>WebXR</dt><dd id="xr">—</dd></div>
         <div><dt>计算压力 API</dt><dd id="pressure">—</dd></div>
         <div><dt>WebRTC</dt><dd id="rtc">—</dd></div>
@@ -802,6 +803,7 @@ const fields = {
   audio: {id:'audioSummary', off:'两类音频 API 均未暴露', on:'至少一类音频 API 已暴露'},
   offline: {off:'离线音频不可用'},
   renderer: {},
+  gpuModel: {},
   noiseDB: {label:'噪声电平'},
   audioRate: {label:'采样率'},
   debug: {off:'保留至少一版 WebGL 且均不可获取调试扩展', on:'至少一版可获取调试扩展'},
@@ -1030,7 +1032,7 @@ function refresh() {
   capabilities.results.memory = main.memory;
   update();
   checkPermissions();
-  // navigator.gpu 可以存在但无法取得适配器。只在用户请求限制它时验证，不读取适配器名称。
+  // navigator.gpu 可以存在但无法取得适配器。仅在检查禁用状态或用户设置型号时发起请求。
   const cycle = capabilities;
   show('noiseDB', '未请求');
   if (new URLSearchParams(location.hash.slice(1)).has('noiseDB')) {
@@ -1050,7 +1052,11 @@ function refresh() {
     })().catch(() => { if (cycle === capabilities) show('noiseDB','渲染失败'); });
   }
   show('adapter', '未请求');
-  if (new URLSearchParams(location.hash.slice(1)).get('adapter') === 'off') {
+  show('gpuModel', '未请求');
+  const params = new URLSearchParams(location.hash.slice(1));
+  const checkModel = params.has('gpuModel') && params.get('adapter') !== 'off';
+  if (params.get('adapter') === 'off' || checkModel) {
+    if (checkModel) show('gpuModel', '读取中…');
     show('adapter', '验证中…');
     const timeout = new Promise((_, reject) => setTimeout(reject, 4000));
     const request = Promise.resolve().then(() => navigator.gpu ? navigator.gpu.requestAdapter() : null);
@@ -1058,8 +1064,17 @@ function refresh() {
       if (cycle !== capabilities) return;
       cycle.results.adapter = !!adapter;
       show('adapter', adapter ? '可用' : '不可用');
+      if (checkModel) {
+        // 型号必须从适配器读取，URL 片段只作为 compare 的期望值。
+        cycle.results.gpuModel = adapter?.info?.description ?? null;
+        show('gpuModel', cycle.results.gpuModel || (adapter ? '无描述' : '无可用适配器'));
+      }
       update();
-    }).catch(() => { if (cycle === capabilities) show('adapter', '未验证'); });
+    }).catch(() => {
+      if (cycle !== capabilities) return;
+      show('adapter', '未验证');
+      if (checkModel) show('gpuModel', '未验证');
+    });
   }
   showExperiment();
   checkWorker(main);

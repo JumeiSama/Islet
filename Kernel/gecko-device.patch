@@ -107,11 +107,11 @@
    MOZ_ASSERT(rts);
 --- a/dom/canvas/ClientWebGLContext.cpp
 +++ b/dom/canvas/ClientWebGLContext.cpp
-@@ -2505,6 +2505,31 @@
+@@ -2505,6 +2505,30 @@
    // -
  
    if (!debug) {
-+    // 两版 WebGL 共用此路径。只给能合法读取的参数提供明确标识的虚拟
++    // 两版 WebGL 共用此路径。只为允许读取的参数返回环境中设置的
 +    // 设备名称，不启用被禁用的扩展，不改变驱动、纹理能力或实际绘制。
 +    if (pname == LOCAL_GL_RENDERER ||
 +        (pname == dom::WEBGL_debug_renderer_info_Binding::UNMASKED_RENDERER_WEBGL &&
@@ -120,7 +120,6 @@
 +      {
 +        const auto model = StaticPrefs::webgl_islet_virtualModel();
 +        if (!model->IsEmpty() && model->Length() <= 240) {
-+          label.AssignLiteral("Islet Virtual / ");
 +          AppendUTF8toUTF16(*model, label);
 +        }
 +      }
@@ -139,6 +138,44 @@
      const auto GetUnmaskedRenderer = [&]() {
        const auto prefLock = StaticPrefs::webgl_override_unmasked_renderer();
        if (!prefLock->IsEmpty()) {
+--- a/dom/webgpu/Adapter.cpp
++++ b/dom/webgpu/Adapter.cpp
+@@ -14,6 +14,7 @@
+ #include "ipc/WebGPUChild.h"
+ #include "mozilla/Assertions.h"
+ #include "mozilla/ErrorResult.h"
++#include "mozilla/StaticPrefs_webgl.h"
+ #include "mozilla/dom/BindingDeclarations.h"
+ #include "mozilla/dom/Promise.h"
+ #include "mozilla/dom/WebGPUBinding.h"
+@@ -24,6 +25,16 @@
+ 
+ GPU_IMPL_CYCLE_COLLECTION(AdapterInfo, mParent)
+ GPU_IMPL_JS_WRAP(AdapterInfo)
++
++// GPUAdapter.info 与 GPUDevice.adapterInfo 共用此实现。只读环境型号，
++// 不查询物理设备名称。未设置时保留 Gecko 的空描述，避免泄露硬件信息。
++void AdapterInfo::GetDescription(nsString& s) const {
++  s.Truncate();
++  const auto model = StaticPrefs::webgl_islet_virtualModel();
++  if (!model->IsEmpty() && model->Length() <= 240) {
++    AppendUTF8toUTF16(*model, s);
++  }
++}
+ 
+ uint32_t AdapterInfo::SubgroupMinSize() const {
+   // From the spec. at
+--- a/dom/webgpu/Adapter.h
++++ b/dom/webgpu/Adapter.h
+@@ -60,7 +60,7 @@
+   void GetVendor(nsString& s) const { s = nsString(); }
+   void GetArchitecture(nsString& s) const { s = nsString(); }
+   void GetDevice(nsString& s) const { s = nsString(); }
+-  void GetDescription(nsString& s) const { s = nsString(); }
++  void GetDescription(nsString& s) const;
+   uint32_t SubgroupMinSize() const;
+   uint32_t SubgroupMaxSize() const;
+   bool IsFallbackAdapter() const;
 --- a/dom/media/webaudio/AudioDestinationNode.cpp
 +++ b/dom/media/webaudio/AudioDestinationNode.cpp
 @@ -4,6 +4,9 @@

@@ -225,7 +225,7 @@ private struct BrowsingDeviceFields: View {
                     .buttonStyle(.link).disabled(settings == KernelSettings())
             }
         } footer: {
-            Text("重启环境后对普通网页生效。WebGL 型号带 Islet Virtual / 前缀，安全上下文可读取内存。加噪会影响网页导出的离线音频，实时播放保持原样。")
+            Text("重启环境后对普通网页生效。WebGL 与已启用的 WebGPU 共用所填型号。安全上下文可读取内存。加噪会影响网页导出的离线音频，实时播放保持原样。")
                 .fixedSize(horizontal:false,vertical:true)
         }
     }

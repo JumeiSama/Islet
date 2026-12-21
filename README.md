@@ -1,8 +1,8 @@
-# Islet 屿境浏览器 v0.9.1 · macOS 双内核版
+# Islet 屿境浏览器 v0.9.2 · macOS 双内核版
 
 [发行页](https://github.com/JumeiSama/Islet/releases/latest) · [双内核版](https://github.com/JumeiSama/Islet/releases/latest/download/Islet-Dual-macOS-arm64.zip) · [管理器独立包](https://github.com/JumeiSama/Islet/releases/latest/download/Islet-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/latest/download/SHA256SUMS.txt) · [全部版本](https://github.com/JumeiSama/Islet/releases) · [官网](https://jumeisama.github.io/Islet/)
 
-管理器版本 **0.9.1（构建 13）**，适用于 Apple 芯片 Mac，要求 macOS 14 或更高版本。上方链接指向最新正式版，下载时请核对版本号和附件校验值。
+管理器版本 **0.9.2（构建 14）**，适用于 Apple 芯片 Mac，要求 macOS 14 或更高版本。上方链接指向最新正式版，下载时请核对版本号和附件校验值。
 
 双内核版的打包目标包含 IsletGecko 162.0.1、IsletChromium 162.0.8228.0 和独立的 Gecko QA。已有兼容浏览器时可选管理器独立包。两种打包方式均内置 Mihomo，使用本机临时签名（ad hoc），未经 Apple 公证。
 
@@ -14,15 +14,17 @@
 
 侧栏可按分组查看环境。点击当前分组后新建环境会自动带入分组。可用 ⌘F 搜索，⌘N 新建环境，⌃⌘S 切换侧栏。勾选已停止的环境后点「修改所选」可直接进入批量修改，当前列表中不可见的环境会从主表选择中移除。
 
-## 0.9.1 日常浏览设置
+## 0.9.2 日常浏览设置
 
 在「基本信息」选择随包 IsletGecko 或 IsletChromium，打开「指纹参数 → 日常浏览 · 虚拟设备」。每个环境单独保存，保存后重启环境。旧版「内核 QA」和「离线演示」的值不会自动启用。若曾关闭相应接口，先到「隐私保护」取消禁用。选择「恢复内核默认值」并重启可撤销设置。
 
 | 设置 | 网页能读到的结果 |
 | --- | --- |
-| GPU 型号 | WebGL 1、2 的渲染器与已启用的调试扩展返回 `Islet Virtual / 型号`。保留实际图形绘制，WebGPU 适配器与物理显卡不变 |
+| GPU 型号 | WebGL 1、2 的渲染器和已启用的调试扩展直接返回所填型号。WebGPU 的 `adapter.info.description` 与 `device.adapterInfo.description` 同步使用该型号。厂商、架构、设备 ID、实际驱动及运算能力不变 |
 | 内存容量 | 安全上下文和专用 Worker 的 `navigator.deviceMemory` 返回指定 GiB 数。可填 0.25 至 1024，须能精确换算为整数 MiB。Chromium 的设备内存请求头沿用同一报告值 |
 | 离线音频加噪 | `OfflineAudioContext` 在渲染阶段加入 −72、−54 或 −36 dBFS 白噪声。每次渲染独立生成，读取同一结果不会重复叠加。导出的音频也会包含噪声，实时播放不变 |
+
+**升级已有环境**　请在「基本信息」选择 0.9.2 随包内核或 r3 更新包。使用 r1、r2 的环境若填写了 GPU 型号，启动时会提示切换。WebGPU 若已禁用会保持禁用。要同时检查两项，在「隐私保护」允许 WebGPU 后点击「保存并检测」，核对 WebGL 型号与 WebGPU 型号。清空型号并重启可恢复默认值。
 
 ![日常浏览虚拟设备设置](docs/日常浏览.png)
 

@@ -21,7 +21,7 @@ required = ['出口范围匹配启动', '翻页控制区的滚轮方向', '新�
             'Excel / CSV 往返', 'ZIP 双格式', 'IsletGecko 环境版本锁定',
             '出口地区单次预览', '调用任务取消后等待临时代理退出', 'IsletGecko 定位、手柄', '独立监听、双路 Chrome']
 if 'Dual' in archive.name:
-    required += ['Chromium 管理器启动后 GPU','键鼠面板的跨屏坐标','双内核出口定位','双内核日常浏览参数','IsletChromium 环境版本锁定', 'IsletChromium 离线检测 17 项一致']
+    required += ['双内核 GPU 型号编码','Chromium 管理器启动后 GPU 型号在 WebGL 与 WebGPU 一致','键鼠面板的跨屏坐标','双内核出口定位','双内核日常浏览参数','IsletChromium 环境版本锁定', 'IsletChromium 离线检测 17 项一致']
 missing = [key for key in required if not any(key in line for line in passed)]
 if missing or any('FAIL:' in x for x in tests):
     raise SystemExit('缺少成功的管理器回归结果 ' + '、'.join(missing))
@@ -86,13 +86,13 @@ with tempfile.TemporaryDirectory(prefix='islet-package-') as temp:
     for app in apps:
         subprocess.run(['codesign','--verify','--strict','--deep',root/app],check=True)
         result['versions'][app] = plistlib.loads((root/app/'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
-    assert result['versions']['Islet.app'] == '0.9.1'
+    assert result['versions']['Islet.app'] == '0.9.2'
     result['managerTestsPassed'] = len(passed)
     # 直接检查解压后的 Mach-O，防止错误地把高版本编译机生成的旧应用装入发行包。
     # 同时检查声明和实际目标，使验收报告能反映用户拿到的管理器最低系统要求。
     manager = root/'Islet.app/Contents'
     info = plistlib.loads((manager/'Info.plist').read_bytes())
-    assert info['CFBundleVersion'] == '13'
+    assert info['CFBundleVersion'] == '14'
     result['managerBuild'] = info['CFBundleVersion']
     declared = info['LSMinimumSystemVersion']
     build = subprocess.check_output(['xcrun','vtool','-show-build',manager/'MacOS/Islet'],text=True)

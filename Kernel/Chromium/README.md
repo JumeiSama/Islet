@@ -1,6 +1,6 @@
 # IsletChromium 162.0.8228.0
 
-本地开发版固定 Chromium [9f4260e1](https://chromium.googlesource.com/chromium/src/+/9f4260e1b9001cba8c27c9cc0a382a37884d1e24)，使用上游 C++20 工具链和 Blink 绑定生成器。定制包括独立的应用名称、macOS 标识、独立钥匙串项目及三个接口限制。WebGL 调试扩展、脚本设备内存接口和离线音频可按环境单独关闭，默认不改变。0.9.1 随包版在禁用内存时还对主文档和子资源停止发送设备内存 Client Hints，并提供独立拒绝网站定位的开关。WebGPU 适配器限制使用 Blink 内置设置。在「指纹参数」可分别设置带虚拟标识的 WebGL 型号、设备内存和离线音频加噪。出口估算位置需单独开启并获得网站定位授权。
+本地开发版固定 Chromium [9f4260e1](https://chromium.googlesource.com/chromium/src/+/9f4260e1b9001cba8c27c9cc0a382a37884d1e24)，使用上游 C++20 工具链和 Blink 绑定生成器。定制包括独立的应用名称、macOS 标识、独立钥匙串项目及三个接口限制。WebGL 调试扩展、脚本设备内存接口和离线音频可按环境单独关闭，默认不改变。0.9.2 随包版在禁用内存时还对主文档和子资源停止发送设备内存 Client Hints，并提供独立拒绝网站定位的开关。WebGPU 适配器限制使用 Blink 内置设置。在「指纹参数」可分别设置WebGL 和 WebGPU 共用的型号、设备内存和离线音频加噪。出口估算位置需单独开启并获得网站定位授权。
 
 使用独立工作目录，按 [Chromium macOS 官方流程](https://chromium.googlesource.com/chromium/src/+/main/docs/mac_build_instructions.md)安装 depot_tools 到该目录的 depot_tools 子目录。将 checkout/src 切到上述修订，执行 gclient sync --nohooks --no-history 同步依赖。源码目录路径不要含空格。将 ISLET_CHROMIUM_ROOT 指向含 depot_tools 和 checkout 的绝对目录，执行项目中的 Kernel/Chromium/build.sh。
 

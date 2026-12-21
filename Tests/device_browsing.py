@@ -32,10 +32,33 @@ async function measure(offset, length) {
     return energy === 0 ? null : 10*Math.log10(energy/length);
   });
 }
+// 主页面和专用 Worker 使用相同的探针。申请设备并验证缓冲区回读，
+// 避免只有适配器名称正确、设备创建或基本操作却失败的情况。
+async function webGPU() {
+  const adapter = await navigator.gpu?.requestAdapter();
+  if (!adapter) throw Error('无法取得 WebGPU 适配器');
+  const device = await adapter.requestDevice();
+  try {
+    const buffer = device.createBuffer({size:4, usage:GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST});
+    device.queue.writeBuffer(buffer,0,new Uint32Array([123456]));
+    await buffer.mapAsync(GPUMapMode.READ);
+    if (new Uint32Array(buffer.getMappedRange())[0] !== 123456) throw Error('WebGPU 缓冲区数据错误');
+    buffer.unmap();
+    buffer.destroy();
+    return [adapter.info.description, device.adapterInfo.description];
+  } finally {
+    device.destroy();
+  }
+}
 async function observe() {
   const worker = new Worker('/worker');
-  const memory = await new Promise(resolve => worker.onmessage = e => resolve(e.data));
+  const result = await new Promise((resolve,reject) => {
+    worker.onmessage = e => resolve(e.data);
+    worker.onerror = e => reject(Error(e.message));
+  });
   worker.terminate();
+  if (result.error) throw Error(result.error);
+  const webgpu = [await webGPU(), result.gpu];
   const gpu = ['webgl','webgl2'].map(kind => {
     const gl = document.createElement('canvas').getContext(kind);
     if (!gl) throw Error(kind+' 无法创建');
@@ -45,13 +68,18 @@ async function observe() {
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     return [gl.getParameter(gl.RENDERER),ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)];
   });
-  return {gpu,memory:[navigator.deviceMemory,memory],live:!!window.AudioContext,
+  return {gpu,webgpu,memory:[navigator.deviceMemory,result.memory],live:!!window.AudioContext,
           silent:await measure(0,48001),signal:await measure(.25,288007)};
 }
 observe().catch(e=>({error:String(e)})).then(result =>
   fetch('/receipt',{method:'POST',body:JSON.stringify(result)}));
 </script>""".encode()
 
+
+# 同源脚本没有接收管理器的期望型号，所有结果都来自浏览器的公开接口。
+WORKER = PAGE[PAGE.index(b'async function webGPU()'):PAGE.index(b'async function observe()')] + b"""
+webGPU().then(gpu => postMessage({gpu,memory:navigator.deviceMemory}))
+        .catch(e => postMessage({error:String(e)}));"""
 
 class Site(BaseHTTPRequestHandler):
     def log_message(self, *args):
@@ -63,7 +91,7 @@ class Site(BaseHTTPRequestHandler):
         self.send_header('Cache-Control','no-store')
         self.send_header('Content-Type','text/javascript' if worker else 'text/html')
         self.end_headers()
-        self.wfile.write(b'postMessage(navigator.deviceMemory)' if worker else PAGE)
+        self.wfile.write(WORKER if worker else PAGE)
 
     def do_POST(self):
         if self.path != '/receipt':
@@ -77,10 +105,13 @@ class Site(BaseHTTPRequestHandler):
 def run(app, profile, model, mib, db):
     gecko = app.name == 'IsletGecko.app'
     assert (app/'Contents/Resources/IsletVirtualDevice').read_bytes() == b'1'
+    assert (app/'Contents/Resources/IsletGPUModel').read_bytes() == b'1'
     with ThreadingHTTPServer(('127.0.0.1',0),Site) as site:
         site.done = threading.Event()
         threading.Thread(target=site.serve_forever,daemon=True).start()
         url = f'http://127.0.0.1:{site.server_port}/'
+        # macOS 无头 Gecko 默认无法取得 WebGPU 适配器。两套浏览器都使用
+        # 正常窗口和临时资料，不强制打开受限接口，也不跳过适配器测试。
         if gecko:
             prefs = {'browser.aboutwelcome.enabled':False, 'browser.shell.checkDefaultBrowser':False,
                      'browser.startup.homepage_override.mstone':'ignore','webgl.islet.virtualModel':model,
@@ -88,9 +119,9 @@ def run(app, profile, model, mib, db):
                      'dom.islet.memoryMiB':mib,'dom.islet.noiseDBFS':db}
             (profile/'user.js').write_text(''.join('user_pref(%s,%s);\n'%(json.dumps(k),json.dumps(v,ensure_ascii=False))
                                                    for k,v in prefs.items()))
-            args = [app/'Contents/MacOS/firefox','-no-remote','-headless','-profile',profile]
+            args = [app/'Contents/MacOS/firefox','-no-remote','-profile',profile]
         else:
-            args = [app/'Contents/MacOS/IsletChromium','--headless','--no-first-run','--use-mock-keychain',
+            args = [app/'Contents/MacOS/IsletChromium','--no-first-run','--use-mock-keychain',
                     '--disable-background-networking','--disable-component-update','--user-data-dir='+str(profile)]
             if model:
                 args.append('--islet-virtual-gpu='+model)
@@ -113,11 +144,13 @@ def run(app, profile, model, mib, db):
             site.shutdown()
         result = site.result
         print(app.name, result, file=sys.stderr, flush=True)
+        assert 'error' not in result, result
         assert result['live'] and len(result['gpu']) == 2
         if model:
-            assert result['gpu'] == [['Islet Virtual / '+model]*2]*2
+            assert result['gpu'] == [[model]*2]*2
+            assert result['webgpu'] == [[model]*2]*2
         else:
-            assert 'Islet Virtual / ' not in str(result['gpu'])
+            assert all(len(pair)==2 for pair in result['webgpu'])
         assert result['memory'][0] == result['memory'][1]
         if mib or gecko:
             assert result['memory'][0] == (mib/1024 if mib else None)
@@ -130,13 +163,14 @@ def run(app, profile, model, mib, db):
 def verify(app):
     # 同一目录重启，交替启用、分别覆盖、恢复默认值，确保没有旧偏好残留。
     with tempfile.TemporaryDirectory() as folder:
-        cases = [('',0,0),('绘图 A',12800,-72),('B 2',32768,-54),('',256,-36),('',0,0)]
+        cases = [('',0,0),('绘图 A',12800,-72),('B 2 / A+B & 100%',32768,-54),('',256,-36),('',0,0)]
         values = [run(app,Path(folder),*data) for data in cases]
         assert values[0] == values[-1]
         # 报告对外发布，只保留指定的虚拟配置，不包含验收机器的真实硬件。
         for value, (model, mib, db) in zip(values,cases):
             if not model:
                 value['gpu'] = 'default'
+                value['webgpu'] = 'default'
             if not mib:
                 value['memory'] = 'default'
         return values

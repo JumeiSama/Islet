@@ -132,15 +132,26 @@ extension Profile {
             throw Problem("请在「隐私保护」中允许离线音频，或关闭加噪。")
         }
     }
-    static func supportsVirtualDevice(_ binary: URL?) -> Bool {
+    // 内核能力随应用签名。上游版本号相同的 r2 与 r3 可以并存，
+    // 用独立标记区分功能，避免回退后错误地断言两个图形接口会返回相同型号。
+    private static func supports(_ feature:String, in binary:URL?) -> Bool {
         guard let binary else { return false }
         let marker = binary.deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Resources/IsletVirtualDevice")
+            .appendingPathComponent("Resources/" + feature)
         return (try? Data(contentsOf:marker)) == Data("1".utf8)
+    }
+    static func supportsVirtualDevice(_ binary:URL?) -> Bool {
+        supports("IsletVirtualDevice", in:binary)
+    }
+    static func supportsGPUModel(_ binary:URL?) -> Bool {
+        supports("IsletGPUModel", in:binary)
     }
     func checkDeviceSupport(_ binary: URL) throws {
         if (activeDevice != KernelSettings() || useExitLocation == true) && !Self.supportsVirtualDevice(binary) {
             throw Problem("当前内核不支持虚拟设备或出口定位。请在基本信息中选择新版随包内核。")
+        }
+        if !activeDevice.gpu.isEmpty && !Self.supportsGPUModel(binary) {
+            throw Problem("当前内核不支持同步 WebGL 与 WebGPU 型号。请在基本信息中选择 0.9.2 随包内核或 r3 更新包。")
         }
     }
 
@@ -219,7 +230,12 @@ extension Profile {
             }
         }
         let device = activeDevice
-        if !device.gpu.isEmpty { expected.append(("renderer","Islet Virtual / " + device.gpu)) }
+        if !device.gpu.isEmpty {
+            expected.append(("renderer",device.gpu))
+            // 尊重用户已有的 WebGPU 禁用项。只有启用时才申请适配器并核对名称。
+            let blocked = browser.isGecko ? firefoxPrivacy.blockGPU : fp.blockWebGPU
+            if blocked != true { expected.append(("gpuModel",device.gpu)) }
+        }
         if !device.memory.isEmpty { expected.append(("memory",device.memory)) }
         if device.noise != .off { expected.append(("noiseDB",String(device.noise.rawValue))) }
         // 仅将实验输入带给随包的离线页面。lab 前缀与原有实测对照字段分离，

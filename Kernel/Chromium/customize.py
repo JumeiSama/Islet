@@ -102,15 +102,23 @@ edit(memory, '  return approximated_device_memory_gb_;', '''  static const unsig
   }();
   return virtual_mib ? virtual_mib / 1024.0f : approximated_device_memory_gb_;''')
 
-# 标记在内核中生成。用 UTF-8 读取中文型号，扩展的启用状态仍由浏览器决定。
+# 从 r2 的开发树增量构建时，只迁移两处完整匹配的旧表达式。
+# 不覆盖开发者的其他修改。全新的上游源码和已应用的 r3 无需迁移。
 webgl = blink+'modules/webgl/webgl_rendering_context_base.cc'
+previous = 'String::FromUtf8("Islet Virtual / " + model)'
+current = 'String::FromUtf8(model)'
+gl_source = (src / webgl).read_text()
+if gl_source.count(previous) == 2:
+    changes[src / webgl] = gl_source.replace(previous, current)
+
+# 用 UTF-8 读取环境型号。扩展未启用时保留浏览器原来的参数校验。
 edit(webgl, '#include "base/bit_cast.h"', '''#include "base/bit_cast.h"
 #include "base/command_line.h"''')
 edit(webgl, '    case GL_RENDERER:\n      return WebGLAny(script_state, String("WebKit WebGL"));', '''    case GL_RENDERER: {
       const auto model = base::CommandLine::ForCurrentProcess()
                              ->GetSwitchValueNative("islet-virtual-gpu");
       if (!model.empty() && model.size() <= 240) {
-        return WebGLAny(script_state, String::FromUtf8("Islet Virtual / " + model));
+        return WebGLAny(script_state, String::FromUtf8(model));
       }
       return WebGLAny(script_state, String("WebKit WebGL"));
     }''')
@@ -120,10 +128,24 @@ edit(webgl, '''      if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
         const auto model = base::CommandLine::ForCurrentProcess()
                                ->GetSwitchValueNative("islet-virtual-gpu");
         if (!model.empty() && model.size() <= 240) {
-          return WebGLAny(script_state, String::FromUtf8("Islet Virtual / " + model));
+          return WebGLAny(script_state, String::FromUtf8(model));
         }
         return WebGLAny(script_state,
                         String(ContextGL()->GetString(GL_RENDERER)));''')
+
+# 在 Web 绑定使用的描述对象上设置名称。适配器与设备都构造此对象，
+# 因而主线程与 Worker 遵循同一规则。保留 Dawn 的真实能力与设备 ID。
+webgpu = blink+'modules/webgpu/gpu_adapter_info.cc'
+anchor = '#include "third_party/blink/renderer/modules/webgpu/gpu_memory_heap_info.h"'
+edit(webgpu, anchor, '#include "base/command_line.h"\n'+anchor)
+edit(webgpu, '      power_preference_(power_preference) {}', '''      power_preference_(power_preference) {
+  // 只在创建对象时转换一次，未指定型号则保留上游描述和隐私默认值。
+  const auto model = base::CommandLine::ForCurrentProcess()
+                         ->GetSwitchValueNative("islet-virtual-gpu");
+  if (!model.empty() && model.size() <= 240) {
+    description_ = String::FromUtf8(model);
+  }
+}''')
 
 audio = blink+'modules/webaudio/offline_audio_destination_handler.cc'
 edit(audio, '#include <algorithm>', '''#include <algorithm>

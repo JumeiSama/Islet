@@ -14,6 +14,33 @@ extension Tests {
                   prefs["dom.islet.memoryMiB"] as? Int == 12800 &&
                   prefs["dom.islet.noiseDBFS"] as? Int == -54,"Gecko 参数丢失")
         try rejects("误用旧内核") { try p.checkDeviceSupport(page) }
+        // r2 可以沿用内存、音频与定位。只有自定义型号需要新增的能力标记。
+        let contents = storage.root.appendingPathComponent("TestEngine.app/Contents")
+        let resources = contents.appendingPathComponent("Resources")
+        let executable = contents.appendingPathComponent("MacOS/TestEngine")
+        try storage.prepare(resources)
+        try Data("1".utf8).write(to:resources.appendingPathComponent("IsletVirtualDevice"))
+        try rejects("r2 不能承诺 WebGPU 型号联动") { try p.checkDeviceSupport(executable) }
+        var legacy = p
+        legacy.browsingDevice.gpu = ""
+        try legacy.checkDeviceSupport(executable)
+        try Data("1".utf8).write(to:resources.appendingPathComponent("IsletGPUModel"))
+        try p.checkDeviceSupport(executable)
+        for engine in KernelFeed.browsers {
+            var example = p
+            example.browser = engine
+            example.browsingDevice.gpu = "A + B & 30%"
+            let query = try example.inspectionURL(page).fragment ?? ""
+            try check(query.contains("renderer=A%20%2B%20B%20%26%2030%25") &&
+                      query.contains("gpuModel=A%20%2B%20B%20%26%2030%25"),"图形接口型号编码不一致")
+            example.fingerprint.blockWebGPU = true
+            example.firefoxPrivacy.blockGPU = true
+            try example.validate()
+            let blocked = try example.inspectionURL(page).fragment ?? ""
+            try check(!blocked.contains("gpuModel=") && blocked.contains("renderer="),
+                      "禁用 WebGPU 后仍检查型号或使 WebGL 设置失效")
+        }
+        print("PASS: 双内核 GPU 型号编码、WebGPU 禁用优先及 r2 兼容")
         p.firefoxPrivacy.blockAudio = true
         try rejects("同时关闭音频并设置噪声") { try p.validate() }
         p.firefoxPrivacy.blockAudio = false
@@ -80,15 +107,16 @@ extension Tests {
                       "单项开关与检测目标不匹配：\(option.rawValue)")
         }
         try browsingDevices(page, storage)
-        if let binary = Browser.isletChromium.binary, Profile.supportsVirtualDevice(binary) {
+        if let binary = Browser.isletChromium.binary, Profile.supportsGPUModel(binary) {
             var web = Profile(name:"日常浏览读数",browser:.isletChromium,proxy:UUID())
             web.browsingDevice = KernelSettings(gpu:"绘图 A",memory:"12.5",noise:.medium)
             let result = try await chrome(web,port:1,storage:storage)
-            try check(result.contains("id=\"checkedCount\">3</b>") &&
+            try check(result.contains("id=\"checkedCount\">4</b>") &&
                       result.range(of:#"id="diffCount"[^>]*>0</b>"#,options:.regularExpression) != nil &&
-                      result.contains("Islet Virtual / 绘图 A") && result.contains("12.5 GiB"),
-                      "管理器启动后自定义三项检测未通过")
-            print("PASS: Chromium 管理器启动后 GPU、内存和离线音频三项读数一致")
+                      result.contains(#"id="renderer">绘图 A</dd>"#) &&
+                      result.contains(#"id="gpuModel">绘图 A</dd>"#) && result.contains("12.5 GiB"),
+                      "管理器启动后 WebGL、WebGPU、内存或离线音频检测未通过")
+            print("PASS: Chromium 管理器启动后 GPU 型号在 WebGL 与 WebGPU 一致，内存和离线音频符合配置")
         }
         try await offlineExperiment(page, storage)
         var profile = Profile(name:"测试",homepage:"https://example.invalid/#keep",language:"fr-FR",timezone:"Europe/Paris")

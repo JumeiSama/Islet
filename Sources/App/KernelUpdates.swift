@@ -237,7 +237,11 @@ extension Store {
                 && Fingerprint.hasPrivacyRevision2(b.binary)
             let olderDevice = automatic && incoming == original && item.revision < 2
                 && Profile.supportsVirtualDevice(b.binary)
-            let allowed = incoming >= original && !olderPrivacy && !olderDevice
+            // r3 新增 WebGPU 型号联动。旧签名清单仍有效，自动更新不能据此
+            // 把随包的 r3 换成 r2，用户主动回退仍走原有的版本选择逻辑。
+            let olderGPU = automatic && incoming == original && item.revision < 3
+                && Profile.supportsGPUModel(b.binary)
+            let allowed = incoming >= original && !olderPrivacy && !olderDevice && !olderGPU
             // 历史版本只能由用户手动切换，旧清单重放不得触发自动降级。
             if !allowed || state.installed.contains(where:{ $0.newer(than:item) }) {
                 state.message = "清单版本低于已知版本，已跳过。"
