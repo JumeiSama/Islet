@@ -26,7 +26,7 @@ export default defineConfig({
         mkdirSync(output, { recursive: true })
         const views = ['home', 'home-dark', 'home-sage', 'home-iris', 'home-sand', 'home-blue',
           'editor', 'editor-dark', 'network', 'network-dark', 'batch', 'batch-dark']
-        const files = ['islet.svg', 'robots.txt', 'sitemap.xml', 'liquid-glass-LICENSE.txt',
+        const files = ['islet.svg', 'prism.png', 'robots.txt', 'sitemap.xml', 'liquid-glass-LICENSE.txt',
           ...views.map(name => name + '.png')]
         for (const file of files) copyFileSync(resolve(root, file), resolve(output, file))
         writeFileSync(resolve(output, '.nojekyll'), '')
