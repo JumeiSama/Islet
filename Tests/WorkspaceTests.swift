@@ -108,6 +108,14 @@ extension Tests {
         for engine in KernelFeed.browsers { try store.setAutomatic(engine,true) }
         await store.scheduledChecks()
         for engine in KernelFeed.browsers {
+            if engine == .isletChromium, Fingerprint.hasPrivacyRevision2(engine.binary),
+               catalog.first(where: { $0.browser == engine })?.revision == 1 {
+                try check(store.track(engine).active == nil && store.track(engine).message?.contains("已跳过") == true,
+                          "自动更新覆盖了更高修订号的随包内核")
+                // 只有自动更新跳过 r1。显式选择旧版本仍要完成安装、验证与回退的全流程。
+                await store.checkEngine(engine)
+                print("PASS: Chromium 同版本旧修订自动跳过，允许显式切换")
+            }
             let state = store.track(engine)
             guard let release = state.active else { throw Problem(state.message ?? "没有安装") }
             try check(store.binaryFor(engine) == release.executable(storage),"版本未切换")

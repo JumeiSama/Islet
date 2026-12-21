@@ -1,4 +1,5 @@
 import SwiftUI
+import ApplicationServices
 
 struct BatchEditor: View {
     @ObservedObject var store:Store
@@ -307,6 +308,24 @@ struct WindowPanel: View {
     @State private var targets = Set<UUID>()
     @State private var status = ""
     @State private var follow = false
+    @State private var paging: Task<Void,Never>?
+    @State private var reading = false
+    private func endReading() {
+        reading = false
+        if status.hasPrefix("源窗口和所选目标") || status.hasPrefix("已向") { status = "" }
+        paging?.cancel()
+    }
+    private func turn(_ direction:ReadingPage) {
+        guard reading, paging == nil else { return }
+        paging = Task { @MainActor in
+            defer { paging = nil }
+            do {
+                let count = try await direction.turn(source:source,targets:targets,store:store)
+                status = "已向 \(count) 个窗口发送翻页指令。网页可自行处理翻页键。"
+            } catch is CancellationError { }
+            catch { status = error.localizedDescription; reading = false }
+        }
+    }
     private var running:[Profile] { store.library.profiles.filter { store.states[$0.id] == "运行中" } }
     private func apply() {
         guard let source else { follow = false; return }
@@ -321,16 +340,42 @@ struct WindowPanel: View {
             Picker("源窗口",selection:$source) {
                 Text("选择运行中的环境").tag(nil as UUID?)
                 ForEach(running) { Text($0.name).tag(Optional($0.id)) }
-            }.disabled(follow).onChange(of:source) { _,_ in targets.removeAll(); status = "" }
-            Text("目标窗口").bold()
+            }.disabled(follow || reading).onChange(of:source) { _,_ in targets.removeAll(); status = "" }
+            HStack {
+                Text("目标窗口").bold()
+                Spacer()
+                if !AXIsProcessTrusted() {
+                    Button("打开辅助功能设置") {
+                        if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }.buttonStyle(.link)
+                }
+            }
             List(running.filter { $0.id != source },selection:$targets) { p in
                 Text(p.name).tag(p.id)
-            }.disabled(follow)
+            }.disabled(follow || reading)
             HStack {
-                Button("同步一次") { apply() }.buttonStyle(ActionStyle()).disabled(follow)
+                Toggle("同步翻页",isOn:$reading).workspaceSwitch()
+                    .disabled(!reading && (follow || source == nil || targets.isEmpty))
+                    .onChange(of:reading) { _, active in
+                        if !active { endReading(); return }
+                        status = "源窗口和所选目标会一起翻页。只处理本面板的翻页键和控制区滚轮。"
+                    }
+                if reading {
+                    Button("上一页") { turn(.previous) }.keyboardShortcut(.pageUp,modifiers:[])
+                    Button("下一页") { turn(.next) }.keyboardShortcut(.pageDown,modifiers:[])
+                    Label("在此滚动翻页",systemImage:"computermouse")
+                        .frame(maxWidth:.infinity).padding(.vertical,10)
+                        .background(Color.sea.opacity(0.12),in:RoundedRectangle(cornerRadius:9))
+                        .overlay(ReadingWheel(onTurn:turn))
+                }
+            }
+            HStack {
+                Button("同步一次尺寸") { apply() }.buttonStyle(ActionStyle()).disabled(follow)
                 Toggle("持续跟随尺寸",isOn:$follow).workspaceSwitch()
-            }.disabled(source == nil || targets.isEmpty)
-            Text(status.isEmpty ? "至少启动两个环境。按住 ⌘ 选择多个目标。调整尺寸需要辅助功能权限，离开此页即停止跟随。" : status)
+            }.disabled(reading || source == nil || targets.isEmpty)
+            Text(status.isEmpty ? "至少启动两个环境。按住 ⌘ 选择多个目标。同步需要辅助功能权限。启用翻页后在本面板使用 Page Up、Page Down 或滚轮。" : status)
                 .foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
         }.padding(20).board()
         .task(id:follow) {
@@ -340,8 +385,27 @@ struct WindowPanel: View {
             }
         }.onChange(of:running.map(\.id)) { _,ids in
             if let id = source, !ids.contains(id) { follow = false; source = nil }
+            if !targets.isSubset(of:ids) || source == nil { endReading() }
             targets.formIntersection(ids)
             if targets.isEmpty { follow = false }
-        }.onDisappear { follow = false }
+        }.onDisappear { follow = false; endReading() }
     }
+}
+
+// 鼠标滚轮仅在这块可见区域生效。键盘使用 SwiftUI 的页面快捷键，不安装全局事件监听。
+private struct ReadingWheel: NSViewRepresentable {
+    var onTurn: (ReadingPage) -> Void
+    final class Surface: NSView {
+        var wheel = ReadingPage.Wheel()
+        var onTurn: ((ReadingPage) -> Void)?
+        override func scrollWheel(with event:NSEvent) {
+            guard window?.isKeyWindow == true, event.momentumPhase.isEmpty,
+                  event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty else { return }
+            if let page = wheel.turn(Double(event.scrollingDeltaY),precise:event.hasPreciseScrollingDeltas,time:event.timestamp) {
+                onTurn?(page)
+            }
+        }
+    }
+    func makeNSView(context:Context) -> Surface { Surface() }
+    func updateNSView(_ view:Surface,context:Context) { view.onTurn = onTurn }
 }

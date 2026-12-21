@@ -294,6 +294,7 @@ final class Store: ObservableObject {
         do {
             try profile.validate()
             guard let chrome = try resolveBrowser(profile) else { throw Problem("未找到 \(profile.browser.rawValue)，请先安装或更换浏览器。") }
+            if profile.browser == .isletChromium { try profile.fingerprint.checkCapabilities(of:chrome) }
             let dir = storage.browserData(id)
             try storage.prepare(dir)
             try ensureUnused(dir)
@@ -307,8 +308,15 @@ final class Store: ObservableObject {
             if profile.needsRegion {
                 guard let core = s.core, core.active else { throw Problem("无法通过所选代理匹配地区。") }
                 states[id] = "匹配地区"
-                let region = try await ProxyRegion.fetch(port:core.port,coordinates:profile.showCoordinates == true)
+                var region = try await ProxyRegion.fetch(port:core.port,coordinates:profile.showCoordinates == true || profile.exitArea != nil)
                 guard !closing, !s.stopping, core.active else { throw Problem("地区匹配中断，已取消启动。") }
+                // 核验必须发生在打开网页、写入浏览器偏好以及分配扩展之前。
+                // 坐标缺失或超出用户选定范围时由启动失败路径回收本次代理进程。
+                if let area = profile.exitArea, !area.contains(region.area) {
+                    throw Problem("出口位置与设定范围不符，已停止启动。请在代理地区重新核对节点和范围。")
+                }
+                if profile.showCoordinates != true { region.coordinates = nil }
+                region.area = nil
                 effective = profile.resolved(using:region)
                 regions[id] = region
                 states[id] = "启动中"
@@ -360,6 +368,7 @@ final class Store: ObservableObject {
             if let region = regions[id] {
                 // 只显示本次应用的字段，单独开启时区时不把推断的语言说成已生效。
                 var matches = [region.country]
+                if profile.exitArea != nil { matches.append("出口在允许范围内") }
                 if profile.autoTimezone == true { matches.append(effective.timezone) }
                 if profile.autoLanguage == true { matches.append(effective.language) }
                 notice = "「\(profile.name)」已按代理地区启动 · " + matches.joined(separator:" · ")

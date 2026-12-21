@@ -30,9 +30,20 @@ extension Tests {
         let flags = try LaunchPlan(profile:blink,directory:storage.root,landing:store.landing,localPort:nil).arguments
         try check(flags.filter { $0.hasPrefix("--disable-blink-features=") } ==
                   ["--disable-blink-features=FontAccess,IsletRendererInfo,IsletDeviceMemory,IsletOfflineAudio"],"Blink 开关未合并")
+        blink.rejectLocationRequests = true
+        blink.fingerprint.blockWebGPU = true
+        blink.fingerprint.theme = .light
+        let protected = try LaunchPlan(profile:blink,directory:storage.root,landing:store.landing,localPort:nil).arguments
+        try check(protected.contains("--islet-block-geolocation") && protected.contains("--islet-block-memory-hints") &&
+                  !protected.contains("--deny-permission-prompts") &&
+                  protected.contains("--blink-settings=preferredColorScheme=1,webGPUEnabled=false"),
+                  "定位、内存或图形保护未正确传给浏览器")
+        try rejects("旧内核不得静默忽略定位保护") { try blink.fingerprint.checkCapabilities(of:storage.root) }
+        if let binary = Browser.isletChromium.binary { try blink.fingerprint.checkCapabilities(of:binary) }
+        print("PASS: 新版 Chromium 定位、请求头和 WebGPU 参数与旧版能力校验")
         blink.browser = .chrome
         let normal = try LaunchPlan(profile:blink,directory:storage.root,landing:store.landing,localPort:nil).arguments
-        try check(normal.contains("--disable-blink-features=FontAccess") && !normal.contains { $0.contains("IsletDeviceMemory") },"普通浏览器收到专有开关")
+        try check(normal.contains("--disable-blink-features=FontAccess") && !normal.contains { $0.contains("IsletDeviceMemory") || $0.hasPrefix("--islet-") || $0.contains("webGPUEnabled") },"普通浏览器收到专有开关")
         print("PASS: 自编译 Chromium 启动参数合并与普通浏览器隔离（未启动内核）")
         let ext = String(repeating:"a",count:32)
         try store.bookmarkAddon("示例",code:ext,browser:.chrome)

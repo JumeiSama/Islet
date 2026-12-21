@@ -34,6 +34,19 @@ extension Tests {
         await manager.start(failed)
         try check(manager.error != nil && manager.states.isEmpty && manager.regions.isEmpty, "地区失败仍启动了浏览器")
         manager.error = nil
+        // 真实启动路径下用 Tokyo 夹具做正反例。范围失败时没有浏览器、会话或代理残留。
+        region.exitArea = ExitArea(lat10:0,lon10:0)
+        try manager.save(region)
+        await manager.start(region)
+        try check(manager.states.isEmpty && manager.regions.isEmpty && manager.error?.contains("范围不符") == true,
+                  "范围不符仍允许启动")
+        manager.error = nil
+        region.exitArea = preview.area
+        let template = try EnvironmentTemplate("无位置模板",source:region)
+        try check(template.settings.exitArea == nil, "模板带入了出口中心")
+        try check(ExitArea(lat10:0,lon10:1799).contains(ExitArea(lat10:0,lon10:-1799)) &&
+                  !ExitArea(lat10:0,lon10:0).contains(nil) &&
+                  !ExitArea(lat10:Int.max,lon10:1).contains(preview.area),"出口范围坐标边界错误")
         region.showCoordinates = true
         try manager.save(region)
         await manager.start(region)
@@ -44,6 +57,8 @@ extension Tests {
         try check(saved?.language == "fr-FR" && saved?.timezone == "Europe/Paris","匹配结果不应覆盖手动偏好")
         await manager.stop(region.id)
         try check(manager.regions.isEmpty,"停止后未清理地区")
+        try check(saved?.exitArea == preview.area, "启动未正确保留允许范围")
+        print("PASS: 出口范围匹配启动、超限拒绝、模板隔离和日期变更线")
         print("PASS: Mihomo 地区匹配、失败关闭、保留手动偏好")
 
         // 已打包的定制内核和系统版用不同临时目录独立验收，避免只验证了系统版。

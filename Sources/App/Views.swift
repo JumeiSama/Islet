@@ -355,7 +355,7 @@ struct RootView: View {
                     Text(page == .templates ? "从已有环境保存设置，用于新建、批量创建或更新同类环境。" :
                     page == .engines ? "管理自编译浏览器版本，不改动系统浏览器或独立 QA 内核。" :
                     page == .addons ? "跨环境查看本地清单，按环境打开官方商店与扩展管理页。" :
-                    page == .windows ? "让其他环境跟随主窗口尺寸，不转发键盘、鼠标或网页操作。" :
+                    page == .windows ? "同步窗口尺寸，或使用本面板的翻页键与滚轮控制所选窗口。" :
                     (page == .proxies ? "导入 Clash 节点，然后为每个环境单独选择出口。" : "检查浏览器、代理内核与本机数据位置。"))
                     .foregroundStyle(Color.secondaryInk)
                 }
@@ -726,7 +726,7 @@ struct RootView: View {
                     }
                 }
                 Divider()
-                Text("Islet  0.9.0  ·  Mihomo  1.19.35").fontWeight(.semibold)
+                Text("Islet  0.9.1  ·  Mihomo  1.19.35").fontWeight(.semibold)
                 Label(KernelQA.available ? "Gecko QA 内核已就绪，可在环境中运行本机测试" : "未检测到 Gecko-QA 文件夹",
                       systemImage:KernelQA.available ? "checkmark.circle" : "exclamationmark.circle")
                     .foregroundStyle(KernelQA.available ? Color.sea : Color.secondaryInk)

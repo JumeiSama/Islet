@@ -79,6 +79,16 @@ extension Tests {
         let id = store.library.profiles.first?.id ?? UUID()
         let owner = WindowOwner(id: id, pid: ProcessInfo.processInfo.processIdentifier)
         try rejects("未启动的环境") { try owner.verify(store) }
+        var wheel = ReadingPage.Wheel()
+        try check(wheel.turn(30,precise:true,time:1) == nil &&
+                  wheel.turn(36,precise:true,time:1.03) == .previous &&
+                  wheel.turn(90,precise:true,time:1.08) == nil &&
+                  wheel.turn(-1,precise:false,time:1.5) == .next &&
+                  wheel.turn(.infinity,precise:true,time:2) == nil,"滚轮方向和节流")
+        try rejects("目标与源重复") { _ = try ReadingPage.destinations(source:id,targets:[id],store:store) }
+        try rejects("目标未运行") { _ = try ReadingPage.destinations(source:id,targets:[UUID()],store:store) }
+        try rejects("没有翻页目标") { _ = try ReadingPage.destinations(source:id,targets:[],store:store) }
+        print("PASS: 翻页控制区的滚轮方向、节流和无效目标拒绝")
         store.closing = true
         try rejects("管理器退出时发出新指令") { try owner.verify(store) }
         print("PASS: 窗口工具拒绝未持有进程与退出期间操作")

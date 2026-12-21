@@ -27,6 +27,7 @@ struct EnvironmentTemplate:Identifiable,Codable {
         value.autoTimezone = nil
         value.autoLanguage = nil
         value.showCoordinates = nil
+        value.exitArea = nil
         try value.validate()
         settings = value
     }
@@ -65,6 +66,7 @@ extension Store {
         value.launchCount = current.launchCount; value.kernelPin = current.kernelPin
         value.proxy = current.proxy; value.autoTimezone = current.autoTimezone
         value.autoLanguage = current.autoLanguage; value.showCoordinates = current.showCoordinates
+        value.exitArea = current.exitArea
         value.experiment = current.experiment; value.kernelTest = current.kernelTest
         try save(value)
     }

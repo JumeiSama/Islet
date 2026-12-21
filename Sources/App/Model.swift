@@ -101,7 +101,8 @@ struct Profile: Identifiable, Codable, Equatable {
     var autoLanguage: Bool?
     var autoTimezone: Bool?
     var showCoordinates: Bool?
-    var needsRegion: Bool { autoLanguage == true || autoTimezone == true || showCoordinates == true }
+    var exitArea: ExitArea?
+    var needsRegion: Bool { autoLanguage == true || autoTimezone == true || showCoordinates == true || exitArea != nil }
     static let sizes = ["1280x800", "1366x768", "1440x900", "1536x960", "1600x900", "1920x1080"]
     static let languages = ["zh-CN","zh-TW","en-US","en-GB","ja-JP","ko-KR","de-DE","fr-FR","es-ES","pt-BR","it-IT","ru-RU"]
     func validate() throws {
@@ -119,6 +120,7 @@ struct Profile: Identifiable, Codable, Equatable {
         guard !name.trimmed.isEmpty, name.count <= 60, group.count <= 40 else {
             throw Problem("请填写环境名称（最多 60 字），分组最多 40 字。")
         }
+        guard exitArea?.valid != false else { throw Problem("代理出口范围无效，请重新设置。") }
         guard !needsRegion || proxy != nil else { throw Problem("自动匹配地区需要绑定代理，请先选择节点或关闭自动匹配。") }
         guard (language.isEmpty || Self.languages.contains(language) || ProxyRegion.isSupportedLanguage(language)),
               (timezone.isEmpty || TimeZone(identifier: timezone) != nil),

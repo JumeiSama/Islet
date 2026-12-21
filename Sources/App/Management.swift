@@ -25,7 +25,7 @@ struct BatchFields {
         if changeProxy {
             profile.proxy = proxy
             // 显式切换到系统网络后停用依赖代理的地区选项，避免后续启动因缺少节点失败。
-            if proxy == nil { profile.autoLanguage = nil; profile.autoTimezone = nil; profile.showCoordinates = nil }
+            if proxy == nil { profile.autoLanguage = nil; profile.autoTimezone = nil; profile.showCoordinates = nil; profile.exitArea = nil }
         }
         try profile.validate()
     }

@@ -344,6 +344,7 @@ footer svg { width: 17px; height: 17px; margin-top: 2px }
       </h2>
       <dl>
         <div><dt>WebGPU</dt><dd id="gpu">—</dd></div>
+        <div><dt>WebGPU 适配器</dt><dd id="adapter">未请求</dd></div>
         <div><dt>WebXR</dt><dd id="xr">—</dd></div>
         <div><dt>计算压力 API</dt><dd id="pressure">—</dd></div>
         <div><dt>WebRTC</dt><dd id="rtc">—</dd></div>
@@ -620,7 +621,13 @@ async function checkPermissions() {
     try {
       const timeout = new Promise(resolve => { timer = setTimeout(resolve, 2000); });
       const status = await Promise.race([navigator.permissions.query({name}), timeout]);
-      if (run === permissionRun) show(id, labels.get(status?.state) ?? '未验证');
+      if (run === permissionRun) {
+        show(id, labels.get(status?.state) ?? '未验证');
+        if (id === 'geoPermission' && labels.has(status?.state)) {
+          capabilities.results.geoPermission = status.state;
+          update();
+        }
+      }
     } catch {
       if (run === permissionRun) show(id, '未验证');
     } finally {
@@ -794,6 +801,8 @@ const fields = {
   rtc: {},
   gpu: {},
   geo: {},
+  geoPermission: {label:'定位权限'},
+  adapter: {off:'不可取得适配器'},
   media: {},
   enumeration: {},
   gamepads: {},
@@ -1010,6 +1019,20 @@ function refresh() {
   capabilities.results.memory = exposed(main.memory);
   update();
   checkPermissions();
+  // navigator.gpu 可以存在但无法取得适配器。只在用户请求限制它时验证，不读取适配器名称。
+  const cycle = capabilities;
+  show('adapter', '未请求');
+  if (new URLSearchParams(location.hash.slice(1)).get('adapter') === 'off') {
+    show('adapter', '验证中…');
+    const timeout = new Promise((_, reject) => setTimeout(reject, 4000));
+    const request = Promise.resolve().then(() => navigator.gpu ? navigator.gpu.requestAdapter() : null);
+    Promise.race([request, timeout]).then(adapter => {
+      if (cycle !== capabilities) return;
+      cycle.results.adapter = !!adapter;
+      show('adapter', adapter ? '可用' : '不可用');
+      update();
+    }).catch(() => { if (cycle === capabilities) show('adapter', '未验证'); });
+  }
   showExperiment();
   checkWorker(main);
 }

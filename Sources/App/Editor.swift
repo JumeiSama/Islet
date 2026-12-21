@@ -27,7 +27,7 @@ struct EditProfile: View {
                 Text(profile.browser.rawValue).font(.callout).foregroundStyle(Color.secondaryInk)
             }.padding(.horizontal,22).padding(.top,18)
             LensPicker(label:"设置类别",value:$section,
-                       items:[(0,"基本信息"),(1,"指纹参数"),(2,"隐私保护"),(3,"代理地区"),(5,"内核测试"),(4,"离线实验")])
+                       items:[(0,"基本信息"),(1,"指纹参数"),(2,"隐私保护"),(3,"代理地区"),(5,"内核 QA"),(4,"离线演示")])
                 .padding(.horizontal,20).padding(.vertical,12).disabled(testing)
             if section == 0 {
                 Form {
@@ -68,7 +68,7 @@ struct EditProfile: View {
                     }
                     Text(profile.browser.isGecko
                          ? "Gecko 使用独立目录和原生指纹保护。请在「隐私保护」中调整音频、画布、WebGL 和 CPU。"
-                         : "需要 Web Audio 限制和 CPU 上限时，请选择 IsletGecko 或 Firefox。已启用的环境可复制配置后更换浏览器。")
+                         : "IsletChromium 可限制硬件信息和离线音频。需要限制实时音频和 CPU 上限时，请选择 Gecko。")
                         .font(.callout).foregroundStyle(.secondary)
                 }.formStyle(.grouped).workspaceSwitch()
             } else if section == 1 {
@@ -214,7 +214,7 @@ private struct RegionPanel: View {
         preview = nil
         query = Task { @MainActor in
             // 仅显示本次选中节点的结果。网络查询可能晚于切换面板或关闭窗口才返回，
-            // 取消后不能覆盖新一轮查询的状态，也不能把坐标写入 Profile。
+            // 取消后不能覆盖新一轮查询的状态，也不能自动把坐标写入 Profile。
             defer { if !Task.isCancelled { query = nil } }
             do {
                 let region = try await store.previewExitRegion(id)
@@ -235,10 +235,12 @@ private struct RegionPanel: View {
     var body: some View {
         Form {
             Section("网页定位 · 仅此环境") {
-                Toggle(profile.browser.isGecko ? "禁用网页定位" : "拒绝新的定位及其他权限弹窗",
+                Toggle(profile.browser.isGecko ? "禁用网页定位" : profile.browser == .isletChromium ? "拒绝网站定位（包括已授权网站）" : "拒绝新的定位及其他权限弹窗",
                        isOn:$profile.rejectLocationRequests)
                 Text(profile.browser.isGecko
                      ? "下次启动后网页将无法使用定位接口。关闭后仍由浏览器和系统决定是否授权。"
+                     : profile.browser == .isletChromium
+                     ? "仅拒绝定位，不改变相机、麦克风和已保存的网站授权。关闭并重启后恢复原权限。"
                      : "与「隐私保护」中的弹窗开关联动，也会拒绝新的相机和麦克风请求。已授权网站仍能定位，请在浏览器的网站设置中撤销授权。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
@@ -250,7 +252,7 @@ private struct RegionPanel: View {
                     Spacer()
                     if preview != nil { Button("清除结果") { clearPreview() }.buttonStyle(.link) }
                 }
-                Text("点击后通过所选代理访问 ipwho.is，服务方可见出口 IP。估算坐标仅在此显示，离开本页即清除。不会改变网页定位或自动匹配设置。")
+                Text("点击后通过所选代理访问 ipwho.is，服务方可见出口 IP。单次结果离开本页即清除。可选择把粗略中心用于启动检查，不改变网页定位。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 if let failure { Text(failure).foregroundStyle(.red) }
                 if let preview {
@@ -260,6 +262,27 @@ private struct RegionPanel: View {
                     LabeledContent("推断语言 / 环境语言",value:preview.language + " / " +
                         (profile.autoLanguage == true ? "启动时匹配" : profile.language.isEmpty ? "跟随系统" : profile.language))
                 }
+            }
+            Section("启动前核对出口范围") {
+                if let area = profile.exitArea {
+                    LabeledContent("出口中心（约）",value:area.description)
+                    Picker("允许半径",selection:Binding(get:{ profile.exitArea?.radius ?? 100 },
+                                                     set:{ profile.exitArea?.radius = $0 })) {
+                        ForEach(ExitArea.distances,id:\.self) { km in Text("\(km) 公里").tag(km) }
+                    }
+                    Button("取消范围限制") { profile.exitArea = nil }
+                }
+                if let area = preview?.area {
+                    Button(profile.exitArea == nil ? "将本次出口设为启动范围" : "改用本次查询的出口中心") {
+                        var updated = area
+                        updated.radius = profile.exitArea?.radius ?? 100
+                        profile.exitArea = updated
+                    }
+                } else if profile.exitArea == nil {
+                    Text("先查询一次出口，再选择是否限制启动范围。").foregroundStyle(.secondary)
+                }
+                Text("仅在设置范围后保存粗略中心。每次启动前检查出口，超出范围或查询失败将停止启动。IP 估算可能有偏差，不能代替设备定位。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             Section("启动时通过代理查询出口地区") {
                 Toggle("根据出口时区自动设置时区",isOn:Binding(
@@ -277,7 +300,7 @@ private struct RegionPanel: View {
                 }
             }
             Section("数据与启动行为") {
-                Label("仅开启启动查询中的任一选项时，启动或检测才会通过当前节点访问 ipwho.is。Islet 不保存出口 IP。",systemImage:"network")
+                Label("启用启动范围或任一自动查询选项后，启动或检测时将通过当前节点访问 ipwho.is。Islet 不保存出口 IP。",systemImage:"network")
                 Label("仅对本次启动生效，保留手动值。多语言地区可能推断不准，可只匹配时区。",systemImage:"globe")
                 Label("启动时查询一次，运行中不会跟随动态 IP 变化。查询失败会停止启动，不会改为直连。",systemImage:"exclamationmark.shield")
             }.foregroundStyle(Color.secondaryInk).lineSpacing(3).fixedSize(horizontal:false,vertical:true)
@@ -384,6 +407,13 @@ private struct FirefoxPanel: View {
                 HStack {
                     Label("Gecko 原生指纹保护",systemImage:"shield.lefthalf.filled").font(.headline)
                     Spacer()
+                    if custom {
+                        Button("硬件保护") {
+                            // 保留 WebGL 绘制与实时音频。用户更严格的禁用选择不应被预设放宽。
+                            settings.blockGPU = true
+                            settings.blockOffline = true
+                        }.help("关闭 WebGPU 和离线音频。Gecko 默认限制 WebGL 调试信息且不提供内存读数。")
+                    }
                     Button("基础") { settings = FirefoxPrivacy() }
                     Button("严格") { settings = .strict }
                 }
@@ -439,7 +469,8 @@ private struct ProtectionPanel: View {
     let custom:Bool
     private var total:Int {
         let count = fingerprint.blocked.union(proxied ? [.rtc] : []).count
-        let extra = [fingerprint.blockDebugRenderer,fingerprint.blockDeviceMemory,fingerprint.blockOfflineAudio]
+        let extra = [fingerprint.blockDebugRenderer,fingerprint.blockDeviceMemory,fingerprint.blockOfflineAudio,
+                     fingerprint.blockLocation,fingerprint.blockWebGPU]
         return count + (custom ? extra.filter { $0 == true }.count : 0)
     }
     private func flag(_ key:WritableKeyPath<Fingerprint,Bool?>) -> Binding<Bool> {
@@ -476,14 +507,26 @@ private struct ProtectionPanel: View {
                     if custom {
                         fingerprint.blockDeviceMemory = nil
                         fingerprint.blockDebugRenderer = nil
+                        fingerprint.blockLocation = nil
+                        fingerprint.blockWebGPU = nil
                         fingerprint.blockOfflineAudio = nil
                     }
+                }
+                if custom {
+                    Button("硬件保护") {
+                        fingerprint.blockDebugRenderer = true
+                        fingerprint.blockDeviceMemory = true
+                        fingerprint.blockWebGPU = true
+                        fingerprint.blockOfflineAudio = true
+                    }.help("限制网页和请求头中的硬件信息，保留 WebGL 绘制和实时音频")
                 }
                 Button("基础保护") {
                     fingerprint.blocked = Protection.basic
                     if custom {
                         fingerprint.blockDebugRenderer = true
                         fingerprint.blockDeviceMemory = true
+                        fingerprint.blockLocation = nil
+                        fingerprint.blockWebGPU = nil
                         fingerprint.blockOfflineAudio = nil
                     }
                 }
@@ -492,17 +535,25 @@ private struct ProtectionPanel: View {
                     if custom {
                         fingerprint.blockDeviceMemory = true
                         fingerprint.blockDebugRenderer = true
+                        fingerprint.blockLocation = true
+                        fingerprint.blockWebGPU = true
                         fingerprint.blockOfflineAudio = true
                     }
                 }
             }
             if custom {
-                HStack {
-                    Text("禁用").foregroundStyle(.secondary)
-                    Toggle("WebGL 调试信息",isOn:flag(\.blockDebugRenderer))
-                    Toggle("设备内存接口",isOn:flag(\.blockDeviceMemory))
-                    Toggle("离线音频",isOn:flag(\.blockOfflineAudio))
-                }
+                VStack(alignment:.leading,spacing:8) {
+                    HStack {
+                        Text("禁用").foregroundStyle(.secondary)
+                        Toggle("WebGL 调试信息",isOn:flag(\.blockDebugRenderer))
+                        Toggle("WebGPU 适配器",isOn:flag(\.blockWebGPU))
+                        Toggle("离线音频",isOn:flag(\.blockOfflineAudio))
+                    }
+                    HStack {
+                        Toggle("设备内存（网页及请求头）",isOn:flag(\.blockDeviceMemory))
+                        Toggle("网页定位（含已授权网站）",isOn:flag(\.blockLocation))
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
             }
             // 预设按钮固定在顶部，保护项在小屏幕内独立滚动，保留下方保存操作。
             ScrollView {

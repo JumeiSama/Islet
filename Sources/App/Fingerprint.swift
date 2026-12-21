@@ -46,6 +46,24 @@ struct Fingerprint: Codable, Equatable {
     var blockDebugRenderer: Bool?
     var blockDeviceMemory: Bool?
     var blockOfflineAudio: Bool?
+    // 独立于禁止弹窗。前者只影响定位，且应覆盖已获授权的网站，后者仍适用于其他权限。
+    var blockLocation: Bool?
+    var blockWebGPU: Bool?
+
+    func checkCapabilities(of binary: URL) throws {
+        guard blockLocation == true || blockDeviceMemory == true else { return }
+        // 旧版内核会忽略新增开关。只有本次实际选中的内核提供相应能力时才允许启动，
+        // 包括跟随更新、固定到旧版以及手工回退的情况。资源随后与整个应用一起签名。
+        guard Self.hasPrivacyRevision2(binary) else {
+            throw Problem("选中的 IsletChromium 不支持完整内存保护或独立定位限制。请在基本信息中选择新版随包内核。")
+        }
+    }
+    static func hasPrivacyRevision2(_ binary: URL?) -> Bool {
+        guard let binary else { return false }
+        let marker = binary.deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/IsletPrivacyRevision")
+        return (try? Data(contentsOf:marker)) == Data("2".utf8)
+    }
 
     func validate() throws {
         guard scale.isEmpty || Self.scales.contains(scale) else { throw Problem("请选择列表中的像素比。") }
@@ -60,11 +78,11 @@ struct Fingerprint: Codable, Equatable {
         var result = [String]()
         if !scale.isEmpty { result.append("--force-device-scale-factor=\(scale)") }
         if !userAgent.isEmpty { result.append("--user-agent=\(userAgent)") }
-        if theme != .system {
-            // Chromium 的网页颜色偏好是一个枚举，0 为深色、1 为浅色。
-            // 此处只设置网页媒体查询，浏览器工具栏仍由操作系统决定。
-            result.append("--blink-settings=preferredColorScheme=\(theme == .dark ? 0 : 1)")
-        }
+        // 同名启动参数仅最后一项有效，合并主题和显卡适配器设置以免覆盖。
+        var settings = [String]()
+        if theme != .system { settings.append("preferredColorScheme=\(theme == .dark ? 0 : 1)") }
+        if custom && blockWebGPU == true { settings.append("webGPUEnabled=false") }
+        if !settings.isEmpty { result.append("--blink-settings=" + settings.joined(separator:",")) }
         if blocked.contains(.canvas) { result.append("--disable-reading-from-canvas") }
         if blocked.contains(.webgl) { result.append("--disable-webgl") }
         else if disableWebGL2 == true { result.append("--disable-webgl2") }
@@ -79,7 +97,11 @@ struct Fingerprint: Codable, Equatable {
         var features = Protection.allCases.filter(blocked.contains).flatMap(\.blinkFeatures)
         if custom {
             if blockDebugRenderer == true { features.append("IsletRendererInfo") }
-            if blockDeviceMemory == true { features.append("IsletDeviceMemory") }
+            if blockDeviceMemory == true {
+                features.append("IsletDeviceMemory")
+                result.append("--islet-block-memory-hints")
+            }
+            if blockLocation == true { result.append("--islet-block-geolocation") }
             if blockOfflineAudio == true { features.append("IsletOfflineAudio") }
         }
         if !features.isEmpty { result.append("--disable-blink-features=" + features.joined(separator:",")) }
@@ -89,11 +111,16 @@ struct Fingerprint: Codable, Equatable {
 
 extension Profile {
     // 地区页与隐私页共用同一个设置，切换内核时各自保留原选择。
-    // Chromium 这一选项覆盖所有新权限弹窗，两个入口都必须告知用户影响范围。
+    // 自编译 Chromium 有单独的定位权限限制，普通 Chromium 才共用全部弹窗开关。
     var rejectLocationRequests: Bool {
-        get { browser.isGecko ? firefoxPrivacy.blockLocation == true : fingerprint.blocked.contains(.prompts) }
+        get {
+            if browser.isGecko { return firefoxPrivacy.blockLocation == true }
+            if browser == .isletChromium { return fingerprint.blockLocation == true }
+            return fingerprint.blocked.contains(.prompts)
+        }
         set {
             if browser.isGecko { firefoxPrivacy.blockLocation = newValue }
+            else if browser == .isletChromium { fingerprint.blockLocation = newValue }
             else if newValue { fingerprint.blocked.insert(.prompts) }
             else { fingerprint.blocked.remove(.prompts) }
         }
@@ -148,6 +175,8 @@ extension Profile {
             if browser == .isletChromium {
                 if fp.blockDebugRenderer == true && !fp.blocked.contains(.webgl) { expected.append(("debug","off")) }
                 if fp.blockDeviceMemory == true { expected.append(("memory","off")) }
+                if fp.blockLocation == true { expected.append(("geoPermission","denied")) }
+                if fp.blockWebGPU == true { expected.append(("adapter","off")) }
                 if fp.blockOfflineAudio == true { expected.append(("offline","off")) }
             }
             if fp.disableWebGL2 == true && !fp.blocked.contains(.webgl) { expected.append(("gl2","off")) }

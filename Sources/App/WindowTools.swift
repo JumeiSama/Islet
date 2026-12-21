@@ -408,3 +408,78 @@ final class WindowToolsModel: ObservableObject {
         status = "\(verb) \(done) / \(owners.count)" + (errors.isEmpty ? "。" : " · " + (errors.values.first ?? "请检查窗口状态。"))
     }
 }
+
+// 翻页是用户在 Islet 控制区主动发起的固定阅读动作。控制区只产生“上一页”和
+// “下一页”，无需读取其他应用输入、网页内容、地址栏或剪贴板。
+enum ReadingPage: Equatable {
+    case previous, next
+
+    // 触控板一个手势会送来许多小增量。反向时清空累积值，松手后的惯性不再翻页。
+    struct Wheel {
+        private var distance = 0.0
+        private var last: TimeInterval?
+        private var sampled: TimeInterval?
+        mutating func turn(_ delta: Double, precise: Bool, time: TimeInterval) -> ReadingPage? {
+            guard delta.isFinite, time.isFinite, delta != 0 else { return nil }
+            if let sampled, time - sampled > 0.35 || time < sampled { distance = 0 }
+            sampled = time
+            if distance.sign != delta.sign { distance = 0 }
+            distance += delta
+            guard (!precise || abs(distance) >= 65), time - (last ?? -1) >= 0.30 else { return nil }
+            distance = 0
+            last = time
+            return delta > 0 ? .previous : .next
+        }
+    }
+
+    @MainActor static func destinations(source:UUID?, targets:Set<UUID>, store:Store) throws -> [WindowOwner] {
+        guard !store.closing, let source, !targets.isEmpty, !targets.contains(source) else {
+            throw Problem("请选择一个源窗口和至少一个其他窗口。")
+        }
+        let owners = try ([source]+targets).map { WindowOwner(id:$0,pid:try store.windowPID($0)) }
+        guard Set(owners.map(\.pid)).count == owners.count else { throw Problem("窗口进程重复，请重新选择。") }
+        return owners
+    }
+
+    @MainActor func turn(source:UUID?, targets:Set<UUID>, store:Store) async throws -> Int {
+        let owners = try Self.destinations(source:source,targets:targets,store:store)
+        guard AXIsProcessTrusted() else { throw Problem("请在系统设置中允许 Islet 使用辅助功能。") }
+        // 先核对所有窗口，遇到最小化、对话框或重启的进程则整批取消。仅向原有的浏览器
+        // 进程发送固定翻页键，不切换系统前台窗口。系统投递没有网页滚动成功的回执。
+        var windows: [OwnedWindow] = []
+        for owner in owners {
+            let window = try await OwnedWindow.resolve(owner,store:store,restoring:false)
+            try window.checkReadingWindow()
+            windows.append(window)
+        }
+        try Task.checkCancellation()
+        guard NSApp.isActive, AXIsProcessTrusted() else { throw Problem("请保持 Islet 翻页面板在前台。") }
+        for window in windows { try window.owner.verify(store) }
+        let code:CGKeyCode = self == .previous ? 116 : 121
+        guard let down = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:true),
+              let up = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:false) else {
+            throw Problem("无法生成翻页指令。")
+        }
+        down.flags = [.maskSecondaryFn, .maskNumericPad]
+        up.flags = down.flags
+        for owner in owners {
+            try owner.verify(store)
+            down.postToPid(owner.pid)
+            up.postToPid(owner.pid)
+        }
+        return owners.count
+    }
+}
+
+private extension OwnedWindow {
+    func checkReadingWindow() throws {
+        let app = AXUIElementCreateApplication(owner.pid)
+        AXUIElementSetMessagingTimeout(app, 0.35)
+        guard Self.read(element,kAXMinimizedAttribute) as? Bool == false,
+              let focus = Self.read(app,kAXFocusedWindowAttribute), CFEqual(focus,element),
+              let windows = Self.read(app,kAXWindowsAttribute) as? [AXUIElement],
+              windows.filter({ Self.standard($0,pid:owner.pid) }).count == 1 else {
+            throw Problem("请还原窗口，每个环境只保留一个浏览器窗口，并关闭弹窗。")
+        }
+    }
+}
