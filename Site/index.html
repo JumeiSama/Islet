@@ -3,14 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Islet 屿境浏览器是 Apple 芯片 Mac 上的本地多环境管理器。分开保存登录状态、浏览记录和偏好，为不同项目选择浏览器与网络出口。">
+<title>Islet 屿境浏览器｜Mac 指纹浏览器与多账号环境管理</title>
+<meta name="description" content="Islet 是适用于 Apple 芯片 Mac 的指纹浏览器。为多个账号独立保存 Cookie 和历史记录，在本机检测浏览器指纹，按环境绑定代理。提供 Chromium 与 Gecko 双内核版下载，支持 macOS 14 及以上版本。">
 <link rel="canonical" href="https://jumeisama.github.io/Islet/">
-<meta property="og:title" content="Islet 屿境浏览器 · Mac 多环境管理器">
-<meta property="og:description" content="在 Mac 上为每个项目独立保存登录状态、历史记录和代理设置。">
-<meta property="og:image" content="https://jumeisama.github.io/Islet/home.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Islet 屿境浏览器",
+  "alternateName": "Islet",
+  "applicationCategory": "BrowserApplication",
+  "operatingSystem": "macOS 14+",
+  "processorRequirements": "Apple Silicon",
+  "url": "https://jumeisama.github.io/Islet/",
+  "downloadUrl": "https://github.com/JumeiSama/Islet/releases/latest",
+  "screenshot": "https://jumeisama.github.io/Islet/home.png",
+  "description": "Mac 指纹浏览器，提供独立浏览器环境、本地指纹检测和按环境绑定代理的功能。"
+}
+</script>
+<meta property="og:title" content="Islet 屿境浏览器｜Mac 指纹浏览器与多账号环境管理">
+<meta property="og:description" content="Islet 是适用于 Apple 芯片 Mac 的指纹浏览器。为多个账号独立保存 Cookie 和历史记录，在本机检测浏览器指纹，按环境绑定代理。提供 Chromium 与 Gecko 双内核版下载，支持 macOS 14 及以上版本。">
 <meta property="og:url" content="https://jumeisama.github.io/Islet/">
 <meta property="og:type" content="website">
-<title>Islet 屿境浏览器 · Mac 多环境管理器</title>
+<meta property="og:locale" content="zh_CN">
+<meta property="og:site_name" content="Islet 屿境浏览器">
+<meta property="og:image" content="https://jumeisama.github.io/Islet/home.png">
+<meta property="og:image:alt" content="Islet 在 Mac 上按分组管理浏览器环境的工作区">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="islet.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./src/site.css">
 <script type="module" src="./src/main.jsx"></script>
@@ -27,11 +46,11 @@
   </header>
   <main id="main">
     <section class="intro">
-      <a class="news" href="https://github.com/JumeiSama/Islet/releases/tag/v0.8.1-preview">
-        <span>0.8.1 预览版</span> 全新工作区 <span aria-hidden="true">→</span>
+      <a class="news" href="https://github.com/JumeiSama/Islet/releases/latest">
+        <span>最新正式版</span> 查看发行说明 <span aria-hidden="true">→</span>
       </a>
-      <h1>每个环境，自成一屿</h1>
-      <p>在 Mac 上为每个项目分开保存登录状态、浏览记录和网络设置。</p>
+      <h1>Islet · Mac 指纹浏览器</h1>
+      <p>为每个账号保留独立的登录状态，按环境设置代理，在本机检测浏览器指纹。</p>
       <div class="actions" id="actions">
         <a class="plain-cta" href="#get">下载 Mac 版</a><a class="plain-cta" href="#workspace">体验工作区</a>
       </div>
@@ -53,7 +72,7 @@
     <section class="wrap tour" id="features">
       <div>
         <p class="eyebrow">工作区导览</p>
-        <h2>分开浏览，集中管理</h2>
+        <h2>多账号环境，分开管理</h2>
         <div id="tour-controls"></div>
         <div id="tour-copy" aria-live="polite">
           <h3>为每个项目保留登录状态</h3>
@@ -66,9 +85,23 @@
         </a>
       </div>
     </section>
+    <section class="wrap guides" id="guides" aria-labelledby="guides-title">
+      <p class="eyebrow">使用指南</p>
+      <h2 id="guides-title">从第一个环境开始</h2>
+      <div>
+        <a href="./browser-fingerprint/"><h3>浏览器指纹检测 <span aria-hidden="true">→</span></h3>
+          <p>在本机对照语言、时区与图形接口的实测值，了解哪些设置可能影响网页功能。</p></a>
+        <a href="./browser-profiles/"><h3>多账号与 Cookie 隔离 <span aria-hidden="true">→</span></h3>
+          <p>给工作和个人账号各建一个环境，验证登录状态是否分开，再用模板批量管理。</p></a>
+        <a href="./browser-proxy/"><h3>为环境绑定独立代理 <span aria-hidden="true">→</span></h3>
+          <p>导入 Clash 配置或 HTTPS 订阅，检测 Mihomo 节点，保留其他环境的系统网络。</p></a>
+      </div>
+    </section>
     <section id="faq" class="wrap">
       <h2>常见问题</h2>
       <div>
+        <details><summary>指纹浏览器和无痕窗口有什么区别？</summary>
+          <p>无痕窗口通常会在关闭全部无痕窗口后清除本次会话的 Cookie。Islet 为每个环境保留独立目录，再次启动时可以继续使用尚未过期的登录状态。你还可以分别设置语言、时区与隐私选项。环境隔离不能保证匿名。</p></details>
         <details><summary>选双内核版还是管理器？</summary>
           <p>第一次使用可以下载双内核版，包含 IsletGecko 和 IsletChromium。已有 Google Chrome、Chromium、Brave、Microsoft Edge、Firefox 或 Firefox Developer Edition 时，可以只下载管理器。</p></details>
         <details><summary>解压后怎样开始？</summary>
@@ -83,18 +116,18 @@
     </section>
     <section id="get">
       <img src="./islet.svg" width="72" height="72" alt="" loading="lazy">
-      <h2>在 Mac 上使用 Islet</h2>
-      <p>0.8.1 预览版 · Apple 芯片 · macOS 14 或更高版本</p>
+      <h2>下载 Islet 指纹浏览器</h2>
+      <p>macOS 正式版 · Apple 芯片 · macOS 14 或更高版本</p>
       <div class="actions" id="downloads">
-        <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/download/v0.8.1-preview/Islet-Dual-macOS-arm64.zip">下载双内核版</a>
-        <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/download/v0.8.1-preview/Islet-macOS-arm64.zip">仅下载管理器</a>
+        <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/latest/download/Islet-Dual-macOS-arm64.zip">下载双内核版</a>
+        <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/latest/download/Islet-macOS-arm64.zip">仅下载管理器</a>
       </div>
       <small>两个安装包均为本机签名，未经 Apple 公证。管理器独立包需自备浏览器。</small>
-      <div class="links"><a href="https://github.com/JumeiSama/Islet/releases/tag/v0.8.1-preview">发行说明与校验文件 ↗</a>
-        <a href="https://github.com/JumeiSama/Islet/releases/tag/v0.8.0">0.8.0 正式版 ↗</a></div>
+      <div class="links"><a href="https://github.com/JumeiSama/Islet/releases/latest">发行说明与校验文件 ↗</a>
+        <a href="https://github.com/JumeiSama/Islet/releases">历史版本 ↗</a></div>
     </section>
   </main>
 </div>
-<footer class="wrap"><span>Islet 屿境浏览器</span><a href="https://github.com/JumeiSama/Islet">GitHub ↗</a><a href="#overview">回到顶部 ↑</a></footer>
+<footer class="wrap"><span>Islet 屿境浏览器</span><a href="https://github.com/JumeiSama/Islet">GitHub ↗</a><a href="./sitemap.xml">站点地图</a><a href="#overview">回到顶部 ↑</a></footer>
 </body>
 </html>

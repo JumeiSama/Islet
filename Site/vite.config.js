@@ -9,7 +9,14 @@ const output = resolve(root, '../.build/pages')
 export default defineConfig({
   base: './',
   resolve: { alias: { '@': resolve(root, 'src') } },
-  build: { license: { fileName: 'licenses.md' }, outDir: output, emptyOutDir: true },
+  build: {
+    license: { fileName: 'licenses.md' }, outDir: output, emptyOutDir: true,
+    // 各目录单独输出 index.html。抓取工具和直接打开深层链接的读者无需依赖前端路由。
+    rolldownOptions: {
+      input: ['index.html', 'browser-fingerprint/index.html', 'browser-profiles/index.html',
+        'browser-proxy/index.html'].map(file => resolve(root, file)),
+    },
+  },
   plugins: [
     tailwindcss(),
     {

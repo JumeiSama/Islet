@@ -1,12 +1,24 @@
-# Islet 屿境浏览器 v0.9.0 · macOS
+# Islet 屿境浏览器 · Mac 指纹浏览器
 
-[发行页](https://github.com/JumeiSama/Islet/releases/tag/v0.9.0) · [双内核版](https://github.com/JumeiSama/Islet/releases/download/v0.9.0/Islet-Dual-macOS-arm64.zip) · [管理器独立包](https://github.com/JumeiSama/Islet/releases/download/v0.9.0/Islet-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/download/v0.9.0/SHA256SUMS.txt) · [全部版本](https://github.com/JumeiSama/Islet/releases) · [官网](https://jumeisama.github.io/Islet/)
+Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为工作、个人和测试账号分别创建浏览器环境，独立保存 Cookie、历史记录与网站偏好，按环境选择 Chromium 或 Gecko 内核、调整隐私设置并绑定代理。
 
-管理器版本 **0.9.0（构建 11）**，适用于 Apple 芯片 Mac，要求 macOS 14 或更高版本。上方链接指向 v0.9.0 的发行位置，下载和校验请以该发行页实际列出的附件为准。
+**Islet is a fingerprint browser and browser profile manager for macOS.** Each profile has its own local browser data, privacy settings and optional proxy. Compare browser fingerprint settings with values reported by the built-in local test page.
+
+[官网与下载](https://jumeisama.github.io/Islet/) · [浏览器指纹检测](https://jumeisama.github.io/Islet/browser-fingerprint/) · [多账号管理与 Cookie 隔离](https://jumeisama.github.io/Islet/browser-profiles/) · [独立代理与 Clash 订阅](https://jumeisama.github.io/Islet/browser-proxy/)
+
+## 下载 macOS 版
+
+[发行页](https://github.com/JumeiSama/Islet/releases/latest) · [双内核版](https://github.com/JumeiSama/Islet/releases/latest/download/Islet-Dual-macOS-arm64.zip) · [管理器独立包](https://github.com/JumeiSama/Islet/releases/latest/download/Islet-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/latest/download/SHA256SUMS.txt) · [全部版本](https://github.com/JumeiSama/Islet/releases)
+
+适用于 **Apple Silicon · macOS 14 或更高版本**。上方链接跟随最新正式版。下载后请对照同一发行页的 SHA-256 校验文件。
+
+默认分支的下文以 0.9.0（构建 11）为例。[0.9.3 的指纹参数与检测说明](https://github.com/JumeiSama/Islet/tree/v0.9.3#readme)随对应版本的源码保存。
 
 双内核版的打包目标包含 IsletGecko 162.0.1、IsletChromium 162.0.8228.0 和独立的 Gecko QA。已有兼容浏览器时可选管理器独立包。两种打包方式均内置 Mihomo，使用本机临时签名（ad hoc），未经 Apple 公证。
 
-面向 Apple Silicon Mac 的本地多环境管理器。用 Swift、SwiftUI、AppKit 编写，YAML 语法解析依赖 libyaml，少量 C 代码调用 Darwin 套接字和进程接口。管理器不使用 C++。可选的 [IsletGecko 自编译内核](docs/IsletGecko.md) 依赖上游 C++ 和 Rust。每个绑定了代理的浏览器环境都有单独的 Mihomo 进程，未绑定的环境使用系统网络。
+## 浏览器环境管理
+
+管理器用 Swift、SwiftUI、AppKit 编写，YAML 语法解析依赖 libyaml，少量 C 代码调用 Darwin 套接字和进程接口。管理器不使用 C++。可选的 [IsletGecko 自编译内核](docs/IsletGecko.md) 依赖上游 C++ 和 Rust。每个绑定了代理的浏览器环境都有单独的 Mihomo 进程，未绑定的环境使用系统网络。
 
 [在线预览六套外观](https://jumeisama.github.io/Islet/#workspace) · [品牌图形](Design/Preview/logo.png) · [设计说明](Design/README.md) · [外观对照](Design/Preview/themes.png)
 

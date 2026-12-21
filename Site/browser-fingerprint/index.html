@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mac 浏览器指纹检测指南｜Islet 屿境浏览器</title>
+<meta name="description" content="在 Islet 指纹浏览器里用「保存并检测」对照语言、时区、WebGL 等设置。了解实测值与预期不同的原因，以及本地检测的范围。">
+<link rel="canonical" href="https://jumeisama.github.io/Islet/browser-fingerprint/">
+<meta property="og:title" content="Mac 浏览器指纹检测指南｜Islet 屿境浏览器">
+<meta property="og:description" content="在 Islet 指纹浏览器里用「保存并检测」对照语言、时区、WebGL 等设置。了解实测值与预期不同的原因，以及本地检测的范围。">
+<meta property="og:url" content="https://jumeisama.github.io/Islet/browser-fingerprint/">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:site_name" content="Islet 屿境浏览器">
+<meta property="og:image" content="https://jumeisama.github.io/Islet/home.png">
+<meta property="og:image:alt" content="Islet 在 Mac 上按分组管理浏览器环境的工作区">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../islet.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../src/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Islet 指纹浏览器",
+      "item": "https://jumeisama.github.io/Islet/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "浏览器指纹检测",
+      "item": "https://jumeisama.github.io/Islet/browser-fingerprint/"
+    }
+  ]
+}
+</script>
+</head>
+<body class="guide">
+<header class="wrap">
+  <a class="brand" href="../"><img src="../islet.svg" width="38" height="38" alt=""><b>Islet</b><span>屿境浏览器</span></a>
+  <a class="source" href="../#get">下载 Mac 版</a>
+</header>
+<main class="wrap">
+  <article>
+    <p class="eyebrow"><a href="../">Islet 指纹浏览器</a> / 浏览器指纹检测</p>
+    <h1>如何在 Mac 上检测浏览器指纹？</h1>
+    <p>网页可以读取浏览器的语言、时区、窗口尺寸以及部分图形接口信息。这些特征组合起来，就是常说的浏览器指纹。即使两个环境没有共用 Cookie，它们报告的设备特征也可能相同。</p>
+    <h2>先用默认设置测一次</h2>
+    <ol>
+    <li>在 Islet 中新建一个环境，选定浏览器。第一次保留默认的指纹参数和隐私选项，点「保存并检测」。</li>
+    <li>已有环境可先停止，再从「…」菜单选择「启动并检测指纹」。这次打开的是随应用提供的本地页面，原来的首页设置会保留。</li>
+    <li>对照期望值与网页实测值。比如测试多语言页面时，只改首选语言，保存并重新检测。保持窗口大小和缩放比例不变，方便比较。</li>
+    </ol>
+    <h2>怎么看检测结果？</h2>
+    <dl>
+    <dt>语言和时区没有按预期变化</dt>
+    <dd>检查当前使用的内核和地区匹配设置。若启用了按代理地区匹配，启动时的结果可能与手动填写的值不同。</dd>
+    <dt>窗口尺寸有偏差</dt>
+    <dd>网页内容区不包含工具栏和窗口边框。先恢复网页缩放，再调整窗口大小并重新检测，分别对照窗口和内容区的读数。</dd>
+    <dt>WebGL 显示不可用</dt>
+    <dd>检查「隐私保护」中是否禁用了 WebGL。图形接口受限时，地图或三维预览也可能失效。用同一内核的默认设置复测，能帮助区分设置影响和内核差异。</dd>
+    </dl>
+    <h2>本地检测能确认什么？</h2>
+    <p>它只反映当前页面和当前内核可以读取的值，不检测公网 IP，也不能证明设备无法被识别。检测页本身不上传结果。如果另行开启了启动时查询代理地区，管理器仍会联系外部地区服务。</p>
+  </article>
+  <aside class="links" aria-label="相关指南"><a href="../browser-profiles/">多账号与 Cookie 隔离 →</a><a href="../browser-proxy/">按环境设置代理 →</a></aside>
+</main>
+<footer class="wrap"><span>Islet 屿境浏览器</span><a href="../#guides">所有指南</a><a href="https://github.com/JumeiSama/Islet">GitHub ↗</a></footer>
+</body>
+</html>

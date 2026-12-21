@@ -71,7 +71,57 @@ async function check(width, height, { dark = false, reduce = false, zoom = false
   console.log('PASS', width, height, { dark, reduce, zoom, js })
 }
 
+// 从站点地图逐页检查构建结果。关闭脚本并核对各页自己的规范地址，
+// 这样即使预览服务器把遗失的指南回退到首页并返回 200，测试也会报错。
+async function checkSearchPages() {
+  const base = 'https://jumeisama.github.io/Islet/'
+  const page = await browser.newPage({ javaScriptEnabled: false })
+  const sitemap = await page.request.get(new URL('sitemap.xml', url).href)
+  assert.equal(sitemap.status(), 200)
+  const pages = [...(await sitemap.text()).matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1])
+  assert.equal(new Set(pages).size, 4)
+  const titles = new Set(), descriptions = new Set()
+  for (const address of pages) {
+    assert.ok(address.startsWith(base))
+    const response = await page.goto(new URL(address.slice(base.length), url).href)
+    assert.equal(response.status(), 200)
+    const attr = (selector, name = 'content') => page.locator(selector).getAttribute(name)
+    assert.equal(await attr('link[rel=canonical]', 'href'), address)
+    assert.equal(await attr('meta[property="og:url"]'), address)
+    assert.equal(await page.locator('h1').count(), 1)
+    const title = await page.title(), description = await attr('meta[name=description]')
+    assert.ok(title && description)
+    assert.equal(await attr('meta[property="og:title"]'), title)
+    assert.equal(await attr('meta[property="og:description"]'), description)
+    titles.add(title)
+    descriptions.add(description)
+    const data = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent())
+    if (address === base) {
+      assert.equal(data['@type'], 'SoftwareApplication')
+      assert.equal(data.url, address)
+      assert.match(await page.locator('h1').innerText(), /指纹浏览器/)
+      assert.equal(await page.locator('#downloads a[href*="/releases/latest/download/"]').count(), 2)
+    } else {
+      assert.equal(data['@type'], 'BreadcrumbList')
+      assert.equal(data.itemListElement.at(-1).item, address)
+    }
+    const links = await page.locator('a').evaluateAll(items => items.map(a => a.getAttribute('href')))
+    for (const other of pages.filter(item => item !== address)) {
+      assert.ok(links.some(href => new URL(href, address).href === other), address + ' → ' + other)
+    }
+    for (const width of [320, 768, 1440]) {
+      await page.setViewportSize({ width, height: 850 })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    }
+  }
+  assert.equal(titles.size, pages.length)
+  assert.equal(descriptions.size, pages.length)
+  await page.close()
+  console.log('PASS sitemap, metadata, internal links and static layouts')
+}
+
 try {
+  await checkSearchPages()
   await check(1440, 900)
   await check(375, 812, { dark: true, reduce: true })
   await check(812, 375)

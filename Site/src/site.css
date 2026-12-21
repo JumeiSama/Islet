@@ -154,3 +154,23 @@ footer span {margin-right:auto;font-weight:600}
   nav {gap:4px}
   footer span {width:100%;text-align:center}
 }
+
+/* 指南采用静态正文，复用官网的颜色和字体，关闭脚本也能阅读和跳转。 */
+.guides {border-top:1px solid var(--line);padding:clamp(56px,7vw,100px) 0}
+.guides > div {display:grid;grid-template-columns:repeat(3,1fr);gap:4%;margin-top:36px}
+.guides h3 {color:var(--sea);font-size:clamp(1.12rem,1.65vw,1.34rem)}
+.guides a:hover h3,.guide .eyebrow a:hover {text-decoration:underline;text-underline-offset:.25em}
+.guide main {max-width:44rem;margin-block:clamp(36px,5vw,72px) 56px}
+.guide h1 {font-size:clamp(2rem,4vw,3.1rem);margin-bottom:28px}
+.guide h2 {font-size:clamp(1.4rem,2.8vw,1.7rem);margin:2em 0 .7em}
+.guide article {font-size:1.075rem;line-height:1.9;overflow-wrap:anywhere}
+.guide li,.guide dd {color:var(--quiet)}
+.guide ol {list-style:decimal;padding-inline-start:1.5em}
+.guide li::marker,.guide dt {color:var(--ink);font-weight:650}
+.guide li+li,.guide p+p,.guide dt {margin-top:1em}
+.guide .links {border-top:1px solid var(--line);margin-top:48px;padding-top:24px;justify-content:space-between}
+@media(max-width:840px) {
+  .guides > div {grid-template-columns:1fr;gap:26px}
+  .guides h3 {margin-bottom:7px}
+  .intro h1 {font-size:clamp(1.5rem,7.3vw,3.2rem)}
+}

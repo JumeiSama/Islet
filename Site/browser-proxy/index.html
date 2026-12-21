@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mac 浏览器独立代理设置与 Clash 订阅导入｜Islet 屿境浏览器</title>
+<meta name="description" content="用 Islet 为不同浏览器环境设置独立代理。导入 Clash YAML 或 HTTPS 订阅，测试 Mihomo 节点连接，排查代理与系统网络的差异。">
+<link rel="canonical" href="https://jumeisama.github.io/Islet/browser-proxy/">
+<meta property="og:title" content="Mac 浏览器独立代理设置与 Clash 订阅导入｜Islet 屿境浏览器">
+<meta property="og:description" content="用 Islet 为不同浏览器环境设置独立代理。导入 Clash YAML 或 HTTPS 订阅，测试 Mihomo 节点连接，排查代理与系统网络的差异。">
+<meta property="og:url" content="https://jumeisama.github.io/Islet/browser-proxy/">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:site_name" content="Islet 屿境浏览器">
+<meta property="og:image" content="https://jumeisama.github.io/Islet/home.png">
+<meta property="og:image:alt" content="Islet 在 Mac 上按分组管理浏览器环境的工作区">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../islet.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../src/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Islet 指纹浏览器",
+      "item": "https://jumeisama.github.io/Islet/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "按环境设置代理",
+      "item": "https://jumeisama.github.io/Islet/browser-proxy/"
+    }
+  ]
+}
+</script>
+</head>
+<body class="guide">
+<header class="wrap">
+  <a class="brand" href="../"><img src="../islet.svg" width="38" height="38" alt=""><b>Islet</b><span>屿境浏览器</span></a>
+  <a class="source" href="../#get">下载 Mac 版</a>
+</header>
+<main class="wrap">
+  <article>
+    <p class="eyebrow"><a href="../">Islet 指纹浏览器</a> / 按环境设置代理</p>
+    <h1>怎样给不同浏览器环境设置独立代理？</h1>
+    <p>在同一台 Mac 上，你可以让测试环境通过指定节点访问项目站点，同时让个人环境继续使用系统网络。Islet 为每个绑定代理的环境启动独立的 Mihomo 进程，无需为了一个环境切换整台 Mac 的系统代理。</p>
+    <h2>导入配置并绑定节点</h2>
+    <ol>
+    <li>打开「代理池 → 导入代理」。选择 Clash YAML 文件、粘贴配置，或在「HTTPS 订阅」中填入订阅地址。请使用自己有权使用的节点，订阅地址可能包含凭据，避免出现在截图里。</li>
+    <li>点击「解析预览」，核对节点名称和类型，勾选后保存。点节点旁的「检测连接」，确认测试请求是否成功。</li>
+    <li>点击节点旁的加号创建测试环境。若已有环境，先停止它，进入编辑界面选择节点，保存后再启动。个人环境继续选择系统网络。</li>
+    </ol>
+    <h2>检测成功，为什么项目站点仍打不开？</h2>
+    <p>「检测连接」通过临时 Mihomo 访问指定的测试地址，显示整次请求的耗时。它无法代表所有网站的可达性。请在绑定后的环境中打开实际项目网址，区分节点连接失败、目标站点不可用和网站自身的权限要求。</p>
+    <h2>为什么看到的是 127.0.0.1？</h2>
+    <p>这是浏览器连接本机 Mihomo 的入口。需要核对出口地区时，可使用「代理地区 → 查询一次并对照」，该操作会经代理访问外部地区服务。地区估算与网页获得授权后读取的位置可能不同。</p>
+    <h2>如何恢复系统网络？</h2>
+    <p>停止环境，在网络设置里改回「系统网络」，保存后重新启动。此时该环境沿用 Mac 本身的网络设置。如果系统已经启用全局代理或 VPN，流量仍可能经过它们。</p>
+  </article>
+  <aside class="links" aria-label="相关指南"><a href="../browser-fingerprint/">浏览器指纹检测 →</a><a href="../browser-profiles/">多账号与 Cookie 隔离 →</a></aside>
+</main>
+<footer class="wrap"><span>Islet 屿境浏览器</span><a href="../#guides">所有指南</a><a href="https://github.com/JumeiSama/Islet">GitHub ↗</a></footer>
+</body>
+</html>
