@@ -298,12 +298,17 @@ extension Store {
     // 固定地址、超时及字段校验；必须先确认一次性监听端口归本次子进程所有。
     func previewExitRegion(_ id:UUID) async throws -> ProxyRegion {
         try Task.checkCancellation()
-        guard !closing, ready, let node = library.node(id) else {
+        guard !closing, ready, library.hasExit(id) else {
             throw Problem("请检查代理节点与内置 Mihomo 是否可用。")
         }
         pendingRegionPreviews += 1
         defer { pendingRegionPreviews -= 1 }
-        let core = try await CoreProcess.start(binary:binary,root:storage,node:node.plaintext(key()))
+        let core:CoreProcess
+        if let group = library.group(id) {
+            core = try await connectGroup(group,pinned:true) { Task.isCancelled }.0
+        } else if let node = library.node(id) {
+            core = try await CoreProcess.start(binary:binary,root:storage,node:node.plaintext(key()))
+        } else { throw Problem("代理不存在。") }
         let result: ProxyRegion
         do {
             try Task.checkCancellation()

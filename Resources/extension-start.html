@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Islet · 准备本地扩展</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 15px/1.6 system-ui, sans-serif; }
+  main { max-width: 28em; padding: 24px; }
+  p { margin: 0 0 8px; font-weight: 500; }
+  a { color: light-dark(#006970, #79d9d8); text-underline-offset: 4px; }
+</style>
+<main>
+  <p id="message">正在准备本地扩展…</p>
+  <a id="open" hidden rel="noreferrer">立即打开首页</a>
+  <noscript>此浏览器已关闭脚本。请手动打开环境首页。</noscript>
+</main>
+<script src="extension-start.js"></script>
+</html>

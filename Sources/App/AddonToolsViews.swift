@@ -7,6 +7,7 @@ struct AddonToolsPanel: View {
     @ObservedObject var store:Store
     @Environment(\.dismiss) private var dismiss
     @State private var local = false
+    @State private var deployArchive:AddonArchive?
     @State private var query = ""
     @State private var onlyIssues = false
     @State private var selectedStore:UUID?
@@ -77,7 +78,7 @@ struct AddonToolsPanel: View {
             let item = try await store.importAddonZIP(url)
             selectedGroup = item.group
             query = ""
-            return "已留存 \(item.snapshot.version)，可导出原包供手动安装。"
+            return "已留存 \(item.snapshot.version)，可在分配页选择目标环境。"
         }
     }
     private func export(_ item:AddonArchive) {
@@ -136,13 +137,14 @@ struct AddonToolsPanel: View {
                 }.board()
             }
             Text(local ?
-                 "仅校验包结构和完整性。按清单名称分组，恢复只切换本地选用版本。请自行确认来源，安装及授权遵循浏览器和商店要求。" :
+                 "归档按名称分组。更改选用版本不影响已分配的环境。点击「分配…」核对权限后，可在 IsletChromium 中启用、更新或停用本地扩展。" :
                  "首次读取记录权限，后续刷新对比声明。Chromium 仅列本地文件，按最高数字版本比较。实际启用与授权请在浏览器中确认。")
                 .font(.callout).foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
             Text(feedback.isEmpty ? " " : feedback).foregroundStyle(failed ? Color.danger : Color.sea)
                 .lineLimit(2).help(feedback).textSelection(.enabled)
         }
         .padding(22).frame(width:820,height:548)
+        .sheet(item:$deployArchive) { item in LocalPackagePanel(store:store,item:item) }
         .disabled(working).interactiveDismissDisabled(working)
         .onAppear { refresh() }
         .onChange(of:local) { _,_ in query = ""; feedback = "" }
@@ -257,7 +259,7 @@ struct AddonToolsPanel: View {
                     if item.selected { Text("当前选用").foregroundStyle(Color.sea) }
                     Spacer()
                     if !item.selected {
-                        Button("恢复此版本") {
+                        Button("设为选用") {
                             perform {
                                 try await store.restoreAddonArchive(item)
                                 return "已选用 \(item.snapshot.version)，浏览器中的扩展保持不变。"
@@ -265,6 +267,7 @@ struct AddonToolsPanel: View {
                         }
                     }
                     Button("导出 ZIP…") { export(item) }
+                    Button("分配…") { deployArchive = item }
                 }
                 Text(item.date.formatted(date:.abbreviated,time:.shortened)).foregroundStyle(.secondary)
                 Text("SHA-256  " + item.digest).font(.system(.caption,design:.monospaced)).textSelection(.enabled)

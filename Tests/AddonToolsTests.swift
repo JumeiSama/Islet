@@ -1,5 +1,6 @@
 import Foundation
 import zlib
+import CryptoKit
 
 extension Tests {
     // 在内存中构造普通 STORE 记录，测试可单独改变文件名、类型和压缩标志，
@@ -140,5 +141,134 @@ extension Tests {
         try invalid(corrupt,"展开长度超限")
         try check(try FileManager.default.contentsOfDirectory(atPath:folder.path).count == 2,"无效包进入归档")
         print("PASS: ZIP 双格式、版本留存和恢复、原包导出、路径/链接/结构/体积/篡改校验")
+    }
+}
+
+extension Tests {
+    @MainActor static func packageTests(_ storage:Storage) async throws {
+        let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
+        let engine = root.appendingPathComponent(".build/deps/mihomo")
+        let store = try Store(storage:storage,binary:engine)
+        store.useTestKey(SymmetricKey(size:.bits256))
+        try storage.prepare(storage.root)
+        let server = Process(), output = Pipe()
+        let report = storage.root.appendingPathComponent("package.result")
+        server.executableURL = URL(fileURLWithPath:"/usr/bin/python3")
+        server.arguments = [root.appendingPathComponent("Tests/fixtures.py").path,report.path]
+        server.standardOutput = output
+        try server.run()
+        defer { if server.isRunning { server.terminate() } }
+        let ports = String(decoding:output.fileHandleForReading.availableData,as:UTF8.self).split(separator:" ")
+        guard let first = ports.first, let port = Int(first) else { throw Problem("未就绪的本机测试代理") }
+        let node = try Preview(Data(sample(port,"本地扩展测试").utf8)).nodes[0]
+        try store.add([node])
+        let a = Profile(name:"本地部署甲",browser:.isletChromium,proxy:node.id,homepage:"http://islet.invalid/package-test")
+        let b = Profile(name:"本地部署乙",browser:.isletChromium)
+        try store.save(a)
+        try store.save(b)
+        func archive(_ version:String) async throws -> AddonArchive {
+            let data = addonFixture([("manifest.json","""
+            {"manifest_version":3,"name":"Islet Sample","version":"\(version)","permissions":["storage"],
+             "content_scripts":[{"matches":["http://islet.invalid/*"],"js":["src/page.js"]}]}
+            """),("src/page.js","document.title='sample-\(version)'")])
+            let path = storage.root.appendingPathComponent(version+".zip")
+            try data.write(to:path)
+            return try await store.importAddonZIP(path)
+        }
+        let page = "https://site.example/中文?next=%2Fa%3Fx%3D2&n=1#锚点"
+        let prepared = try LaunchPlan.preparedHomepage(page)
+        try check(prepared.split(separator:"#").count == 2 &&
+                  prepared.split(separator:"#").last.flatMap({ String($0).removingPercentEncoding }) == page,
+                  "首页中地址片段、Unicode 或百分号发生变化")
+        let v1 = try await archive("1.0")
+        try await store.assignPackage(v1,targets:[a.id,b.id],enabled:true)
+        var inconsistent = store.library
+        inconsistent.packages?.append(store.library.packages![0])
+        try rejects("重复的安装槽和所有者") { try inconsistent.validateLocalPackages() }
+        inconsistent = store.library
+        inconsistent.packages?[0].owner = UUID()
+        try rejects("不存在的环境仍分配扩展") { try inconsistent.validateLocalPackages() }
+        let switchEngine = "ID,浏览器\n\(a.id.uuidString),IsletGecko"
+        let sheet = try EnvironmentSheets.decode(Data(switchEngine.utf8),format:.csv)
+        try check(!FileManager.default.fileExists(atPath:storage.browserData(a.id).path),"准备阶段不应创建浏览器目录")
+        try rejects("表格跨内核改写已有本地分配的空环境") { _ = try EnvironmentSheets.preview(sheet,store:store) }
+        var changed = a
+        changed.browser = .isletGecko
+        try rejects("编辑器跨内核改写已有本地分配的空环境") { try store.save(changed) }
+        try store.recycle([a.id])
+        try store.restoreProfiles([a.id])
+        try check(try storage.load().packages?.contains(where:{ $0.owner == a.id && $0.enabled }) == true,
+                  "回收站恢复后本地扩展分配丢失")
+        print("PASS: 初次启动前表格和编辑器均保护本地扩展分配，回收站恢复后仍保留绑定")
+        let dir = try await store.managedPackagePaths(a)
+        let second = try await store.managedPackagePaths(b)
+        try check(dir.count == 1 && second.count == 1 && second != dir,"扩展目录未按环境隔离")
+        let v2 = try await archive("2.0")
+        _ = try await store.managedPackagePaths(a)
+        let script = dir[0] + "/src/page.js"
+        try check(try String(contentsOfFile:script).contains("1.0"),"导入不应自动更新")
+        try await store.assignPackage(v2,targets:[a.id],enabled:true)
+        let newer = try await store.managedPackagePaths(a)
+        let source = try String(contentsOfFile:script)
+        try check(newer == dir && source.contains("2.0"),"更新未替换文件或改变了路径")
+        try await store.assignPackage(v2,targets:[a.id],enabled:false)
+        try check(try await store.managedPackagePaths(a).isEmpty,"停用仍加载")
+        try check(try await store.managedPackagePaths(b) == second,"停用影响其他环境")
+        try await store.assignPackage(v1,targets:[a.id],enabled:true)
+        // 走和界面相同的启动与停止路径。页面在 document_idle 后回送一个固定标题，
+        // 不使用 --dump-dom 的提前退出路径，也不借助浏览器调试端口判断是否真的加载。
+        @MainActor func verifyTitle(_ manager:Store,_ profile:Profile,_ expected:String) async throws {
+            if FileManager.default.fileExists(atPath:report.path) { try FileManager.default.removeItem(at:report) }
+            let firstPage = report.appendingPathExtension("initial")
+            if FileManager.default.fileExists(atPath:firstPage.path) { try FileManager.default.removeItem(at:firstPage) }
+            await manager.start(profile)
+            let args = manager.testBrowserArguments(profile.id)
+            var actual = ""
+            for _ in 0..<200 {
+                if let result = try? String(contentsOf:report,encoding:.utf8) { actual = result; break }
+                if manager.states[profile.id] == nil { break }
+                try await Task.sleep(nanoseconds:50_000_000)
+            }
+            await manager.stop(profile.id)
+            try check(manager.states[profile.id] == nil && manager.port(profile.id) == nil && manager.error == nil,
+                      manager.error ?? "扩展测试启动或停止失败")
+            try check(args.contains(where:{ $0.hasPrefix("--load-extension=") }) == (expected != "plain"),
+                      "实际启动参数与扩展分配不一致")
+            let initial = try String(contentsOf:firstPage,encoding:.utf8)
+            print("  MV3 预期 \(expected)，冷启动页 \(initial)，正常导航 \(actual)")
+            try check(initial == expected,"冷启动首页与分配版本不一致")
+            try check(args.contains(where: { $0.contains("extension-start.html#") }) == (expected != "plain"),
+                "只有启用本地扩展的网页首页应使用准备页")
+            try check(actual == expected,"实际扩展状态不符，期望 \(expected)，得到 \(actual)")
+        }
+        if Browser.isletChromium.binary != nil {
+            for (item,active,title) in [(v1,true,"sample-1.0"),(v2,true,"sample-2.0"),(v2,false,"plain"),(v1,true,"sample-1.0")] {
+                try await store.assignPackage(item,targets:[a.id],enabled:active)
+                try await verifyTitle(store,a,title)
+            }
+            print("PASS: 经管理器启动 IsletChromium，在隔离页面安装、升级、停用及重新启用 MV3")
+        }
+        // 两个环境绑定同一归档，跨库恢复应只复制一个 ZIP，并要求用户再次确认。
+        let backup = storage.root.deletingLastPathComponent().appendingPathComponent("packages.isletenv")
+        let testPassword = "本地扩展备份-仅供单元测试-4567"
+        _ = try await store.backupEnvironments([a.id,b.id],to:backup,password:testPassword)
+        let restored = try Store(storage:Storage(root:storage.root.deletingLastPathComponent().appendingPathComponent("restored-packages")),binary:engine)
+        restored.useTestKey(SymmetricKey(size:.bits256))
+        let restoredReport = try await restored.importEnvironments(from:backup,password:testPassword)
+        guard let newA = restored.library.profiles.first(where:{$0.name == a.name}),
+              let item = restored.addonConfig.archives.first else { throw Problem("未还原本地扩展") }
+        try check(restoredReport.pausedPackages == 2 && restored.addonConfig.archives.count == 1 && item.digest == v1.digest,"恢复的扩展原包或去重错误")
+        try check(try await restored.managedPackagePaths(newA).isEmpty,"未确认的恢复包被启用")
+        if Browser.isletChromium.binary != nil { try await verifyTitle(restored,newA,"plain") }
+        try await restored.assignPackage(item,targets:[newA.id],enabled:true)
+        if Browser.isletChromium.binary != nil { try await verifyTitle(restored,newA,"sample-1.0") }
+        try check(try await restored.managedPackagePaths(newA).count == 1,"恢复后授权未生效")
+        _ = try await restored.importEnvironments(from:backup,password:testPassword)
+        try check(restored.addonConfig.archives.count == 1 && restored.library.packages?.count == 4,"重复恢复复用了原环境或重复写入 ZIP")
+        print("PASS: 从真实 IsletChromium 目录备份，跨库恢复、ZIP 去重和恢复后重新确认")
+        try await store.assignPackage(v1,targets:[a.id,b.id],enabled:false,remove:true)
+        try check(!FileManager.default.fileExists(atPath:dir[0]) && !FileManager.default.fileExists(atPath:second[0]),"撤销后遗留展开副本")
+        try check(store.library.packages?.isEmpty == true,"未撤销本地扩展")
+        print("PASS: 目标隔离、归档与部署分离、原子更新与版本还原")
     }
 }

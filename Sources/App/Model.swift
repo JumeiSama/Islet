@@ -71,6 +71,7 @@ struct Profile: Identifiable, Codable, Equatable {
     var language = ""
     var timezone = ""
     var size = ""
+    var openLinks:Bool?
     var disableWebGL: Bool?
     var updated: Date?
     // 可选字段使 0.8 资料库直接解码。内核固定项只保存内置标识或已验证的摘要，绝不接收外部路径。
@@ -110,6 +111,7 @@ struct Profile: Identifiable, Codable, Equatable {
     // 与管理器中的显示选项独立。只持久化是否启用，不在资料库保存本次启动的坐标。
     var useExitLocation: Bool?
     var exitArea: ExitArea?
+    var needsCoordinates:Bool { showCoordinates == true || exitArea != nil || useExitLocation == true }
     var needsRegion: Bool { autoLanguage == true || autoTimezone == true || showCoordinates == true || useExitLocation == true || exitArea != nil }
     static let sizes = ["1280x800", "1366x768", "1440x900", "1536x960", "1600x900", "1920x1080"]
     static let languages = ["zh-CN","zh-TW","en-US","en-GB","ja-JP","ko-KR","de-DE","fr-FR","es-ES","pt-BR","it-IT","ru-RU"]
@@ -228,12 +230,16 @@ struct Library: Codable {
     var profiles = [Profile(name:"本地工作区", group:"默认分组")]
     var nodes: [SavedNode] = []
     var recycled: [RecycledProfile]?
+    var linksForNew:Bool?
+    var defaultLinks:[DefaultLink]?
+    var proxyGroups:[ProxyGroup]?
     var proxyTools: ProxyToolsConfig?
     var addonTools: AddonToolsConfig?
     // 扩展收藏仅含名称、商店标识和引擎类型。可选字段兼容旧资料库，
     // 浏览器本身仍负责安装授权和更新，不把扩展代码存进用户索引。
     var addonBookmarks: [AddonBookmark]?
     var templates:[EnvironmentTemplate]?
+    var packages:[LocalPackage]?
     var deployments:[AddonDeployment]?
     var engines:[String:KernelTrack]?
     var localFeed:String?
@@ -257,6 +263,7 @@ struct Library: Codable {
         guard !profiles.contains(where: { $0.proxy == id }) else {
             throw Problem("此节点仍绑定了环境，请先在环境中解除绑定。")
         }
+        guard !groups.contains(where:{ $0.members.contains(id) }) else { throw Problem("代理组仍在使用该节点，请先修改组成员。") }
         nodes.removeAll { $0.id == id }
         proxyTools?.prune(nodes)
     }
@@ -283,6 +290,12 @@ struct Storage {
               Set(library.nodes.map(\.id)).count == library.nodes.count else {
             throw Problem("资料库含重复标识，请恢复备份。")
         }
+        guard Set(library.groups.map(\.id)).count == library.groups.count else { throw Problem("代理组标识重复。") }
+        for group in library.groups { try group.validate(in:library) }
+        // 在任何 SwiftUI 列表或按 ID 建字典之前检查新工具的索引。不展开扩展，
+        // 也不要求旧资料库存在这些可选字段，因此升级时无需重写用户目录。
+        _ = try DefaultLink.checked(library.defaultLinks ?? [])
+        try library.validateLocalPackages()
         return library
     }
     func save(_ library: Library) throws {

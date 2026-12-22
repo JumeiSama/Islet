@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
+import { fileURLToPath } from 'node:url'
 
 const browser = await chromium.launch({ channel: 'chrome' })
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } })
@@ -13,16 +14,27 @@ async function check(width, height, { dark = false, reduce = false, zoom = false
     colorScheme: dark ? 'dark' : 'light', reducedMotion: reduce ? 'reduce' : 'no-preference',
   })
   const errors = []
+  const assets = []
   page.setDefaultTimeout(8000)
   page.on('pageerror', error => errors.push(error.message))
   page.on('response', response => {
+    if (response.url().endsWith('.png')) assets.push(response.url())
     if (response.status() >= 400) errors.push(response.url())
   })
   await page.goto(url, { waitUntil: 'networkidle' })
   if (zoom) await page.addStyleTag({ content: ':root {font-size:135% !important}' })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+  if (width <= 390) {
+    const phrase = page.locator('h1 span').last()
+    assert.equal(await phrase.innerText(), '管理多个浏览环境')
+    assert.equal(await phrase.evaluate(e => e.offsetHeight <= parseFloat(getComputedStyle(e).lineHeight) + 1), true)
+  }
   assert.equal(await page.locator('#downloads a[href$=".zip"]').count(), 2)
   assert.equal(await page.locator('#actions a').count(), 2)
+  assert.equal(await page.locator('a[href*="v0.8.1"]').count(), 0)
+  assert.equal(await page.locator('#downloads a[href*="v0.9.3/"]').count(), 2)
+  assert.equal(await page.locator('#workspace-img').evaluate(img => img.complete && img.naturalWidth > 1000), true)
+  if (width >= 1000) assert.ok((await page.locator('#full').boundingBox()).y < height * .46, '首屏截图位置过低')
   if (js) {
     // 图片会异步解码。同时检查实际显示的图和点击后打开的原图，避免旧请求覆盖新选择。
     const shot = name => page.waitForFunction(name => {
@@ -56,19 +68,143 @@ async function check(width, height, { dark = false, reduce = false, zoom = false
     const tour = file => page.waitForFunction(file =>
       document.querySelector('#tour-shot').currentSrc.includes(file), file)
     await page.locator('#tour-controls').getByText('代理').click()
-    await tour('network')
+    await tour('tool-groups')
+    assert.match(await page.locator('#feature-status').innerText(), /开发中/)
+    assert.equal(await page.locator('#tour-link').evaluate(a => a.href === a.querySelector('img').currentSrc), true)
     await page.keyboard.press('ArrowRight')
     await tour('batch')
     await page.locator('#tour-controls').getByText('环境').click()
     await tour('editor')
+    assert.match(await page.locator('#feature-status').innerText(), /正式版可用/)
+    await page.locator('#tour-controls').getByText('备份').click()
+    await tour('tool-backup')
+    assert.match(await page.locator('#tour-copy p').innerText(), /核对新名称和磁盘容量/)
+    assert.match(await page.locator('#feature-status').innerText(), /开发中/)
+    await page.locator('#tour-controls').getByText('扩展').click()
+    await tour('tool-packages')
+    await toggle.click()
+    await shot('home-dark')
+    await tour('tool-packages-dark')
+    assert.match(await page.locator('#tour-copy h3').innerText(), /扩展/)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
     await page.locator('summary').first().click()
     assert.equal(await page.locator('details[open]').count(), 1)
     await page.locator('nav a[href="#get"]').click()
     await page.waitForURL('**/#get')
   }
+  if (!js) {
+    assert.equal(await page.locator('#full').evaluate(a => a.href === a.querySelector('img').currentSrc), true,
+      '脚本关闭时原图链接必须仍指向当前图片')
+    await page.locator('summary').last().click()
+    assert.equal(await page.locator('details[open]').count(), 1)
+  }
+  assert.ok(assets.some(url => /home(-dark)?\.png$/.test(url)))
   assert.deepEqual(errors, [])
   await page.close()
   console.log('PASS', width, height, { dark, reduce, zoom, js })
+}
+
+// 不提供 WebGL 的设备仍要有可用的原生开关。先模拟失败，再让较早的一次
+// 请求晚于新请求完成，检查图片、导览标题、版本说明和原图链接不会各自错位。
+async function degradedGraphics() {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.setDefaultTimeout(8000)
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (name, ...args) {
+      return name === 'webgl2' ? null : getContext.call(this, name, ...args)
+    }
+  })
+  const shown = (id, file) => page.waitForFunction(([id, file]) => {
+    const link = document.getElementById(id)
+    const img = link.querySelector('img')
+    return !link.hasAttribute('aria-busy') && new URL(img.currentSrc).pathname.endsWith('/' + file + '.png') &&
+      img.currentSrc === link.href && img.naturalWidth > 1000
+  }, [id, file])
+  await page.goto(url, { waitUntil: 'networkidle' })
+  const toggle = page.getByRole('switch', { name: '深色预览' })
+  assert.equal(await toggle.evaluate(el => el.type), 'checkbox')
+  await toggle.click()
+  await shown('full', 'home-dark')
+  await toggle.press('Space')
+  await shown('full', 'home')
+  const choose = name => page.getByRole('button', { name }).click()
+  const tab = name => page.locator('#tour-controls').getByText(name).click()
+  await page.route('**/home-sage.png', route => route.abort(), { times: 1 })
+  await choose('松绿')
+  await page.locator('#appearance [role=alert]').waitFor()
+  await shown('full', 'home')
+  assert.match(await page.locator('#workspace-img').getAttribute('alt'), /瓷白/)
+  await page.locator('#appearance').getByText('重试').click()
+  await shown('full', 'home-sage')
+  assert.match(await page.locator('#workspace-img').getAttribute('alt'), /松绿/)
+  await choose('雾蓝')
+  await shown('full', 'home-blue')
+  assert.ok((await page.locator('#full').getAttribute('href')).endsWith('home-blue.png'))
+  await page.route('**/tool-groups.png', route => route.abort(), { times: 1 })
+  await tab('代理')
+  await page.locator('#tour-controls [role=alert]').waitFor()
+  await shown('tour-link', 'editor')
+  assert.match(await page.locator('#feature-status').innerText(), /正式版可用/)
+  await page.locator('#tour-controls').getByText('重试').click()
+  await shown('tour-link', 'tool-groups')
+  assert.match(await page.locator('#feature-status').innerText(), /开发中/)
+  let release
+  const delayed = new Promise(resolve => { release = resolve })
+  await page.route('**/tool-backup.png', async route => {
+    await delayed
+    await route.continue()
+  }, { times: 1 })
+  const pending = page.waitForRequest('**/tool-backup.png')
+  await tab('备份')
+  await pending
+  await tab('扩展')
+  await shown('tour-link', 'tool-packages')
+  const arrived = page.waitForResponse('**/tool-backup.png')
+  release()
+  await (await arrived).finished()
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await shown('tour-link', 'tool-packages')
+  assert.match(await page.locator('#tour-copy h3').innerText(), /扩展/)
+  assert.equal(await page.locator('[role=alert]').count(), 0)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+  assert.deepEqual(errors, [])
+  await page.close()
+  console.log('PASS WebGL2 不可用时的点按和空格操作、两处截图失败重试、并发切换和文案同步')
+}
+
+// 只在明确请求时更新设计文档，普通测试无需修改仓库。截完整首屏，保留设备实际宽度。
+async function previews() {
+  for (const width of [1440, 390]) {
+    for (const colorScheme of ['light', 'dark']) {
+      const height = width === 1440 ? 1000 : 844
+      const page = await browser.newPage({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' })
+      await page.goto(url, { waitUntil: 'networkidle' })
+      await page.locator('#workspace-img').evaluate(img => img.decode())
+      await page.evaluate(() => document.fonts.ready)
+      const name = colorScheme + width + '.png'
+      const path = fileURLToPath(new URL('../Design/Preview/' + name, import.meta.url))
+      await page.screenshot({ path, animations: 'disabled' })
+      await page.close()
+    }
+  }
+  // 六种外观的总览也来自同一批原生窗口。校验缩略图与原图一致，
+  // 避免 README 里的总览在工作区变化后仍显示旧入口或不同的假数据。
+  const gallery = await browser.newPage({ viewport: { width: 1350, height: 720 }, reducedMotion: 'reduce' })
+  await gallery.goto(new URL('../Design/Preview/themes.html', import.meta.url).href)
+  const complete = await gallery.locator('main a').evaluateAll(async links => {
+    await Promise.all(links.map(link => link.querySelector('img').decode()))
+    return links.filter(link => link.href === link.querySelector('img').currentSrc).length
+  })
+  assert.equal(complete, 6)
+  await gallery.screenshot({
+    path: fileURLToPath(new URL('../Design/Preview/themes.png', import.meta.url)),
+    fullPage: true, animations: 'disabled',
+  })
+  await gallery.close()
+  console.log('PASS 官网明暗首屏、移动端与六种工作区外观已同步')
 }
 
 try {
@@ -79,6 +215,9 @@ try {
   await check(320, 640, { reduce: true })
   await check(390, 844, { reduce: true, zoom: true })
   await check(1024, 768, { js: false })
+  await check(390, 844, { js: false, dark: true })
+  await degradedGraphics()
+  if (process.env.ISLET_PREVIEWS === '1') await previews()
 } finally {
   await browser.close()
   await server.close()

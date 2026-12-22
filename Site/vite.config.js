@@ -5,11 +5,16 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
-const output = resolve(root, '../.build/pages')
+const local = process.env.ISLET_FILE_PREVIEW === '1'
+const output = resolve(root, local ? '../.build/site-preview' : '../.build/pages')
 export default defineConfig({
   base: './',
   resolve: { alias: { '@': resolve(root, 'src') } },
-  build: { license: { fileName: 'licenses.md' }, outDir: output, emptyOutDir: true },
+  build: {
+    license: { fileName: 'licenses.md' }, outDir: output, emptyOutDir: true,
+    // 只在本机双击预览时关闭分块。公开站点继续按需下载材质运行库。
+    ...(local && { rolldownOptions: { output: { codeSplitting: false } } }),
+  },
   plugins: [
     tailwindcss(),
     {
@@ -18,8 +23,9 @@ export default defineConfig({
       writeBundle() {
         mkdirSync(output, { recursive: true })
         const views = ['home', 'home-dark', 'home-sage', 'home-iris', 'home-sand', 'home-blue',
-          'editor', 'editor-dark', 'network', 'network-dark', 'batch', 'batch-dark']
-        const files = ['islet.svg', 'robots.txt', 'sitemap.xml', 'liquid-glass-LICENSE.txt',
+          'editor', 'editor-dark', 'network', 'network-dark', 'batch', 'batch-dark',
+          ...['groups', 'backup', 'packages'].flatMap(panel => ['tool-' + panel, 'tool-' + panel + '-dark'])]
+        const files = ['islet.svg', 'prism.png', 'robots.txt', 'sitemap.xml', 'liquid-glass-LICENSE.txt',
           ...views.map(name => name + '.png')]
         for (const file of files) copyFileSync(resolve(root, file), resolve(output, file))
         writeFileSync(resolve(output, '.nojekyll'), '')

@@ -47,7 +47,7 @@ struct VaultCacheStats {
 
 // 使用系统的 O_NOFOLLOW_ANY 检查每一级父目录，包括资料库根和用户选中的导出目录。
 // macOS 的 /var 和 /tmp 是系统别名，显式展开这两个固定前缀，不解析任意用户链接。
-private enum VaultIO {
+enum VaultIO {
     static let limit = 8 * 1024 * 1024
     static var unsafe: Problem { Problem("路径含链接、文件类型异常或无法访问。请检查本机资料目录。") }
     static func path(_ url: URL) throws -> String {
@@ -357,13 +357,14 @@ private struct VaultPayload: Codable {
 
 // Chromium 书签只读取 Default/Bookmarks 内三棵本地树。标题、同步数据、扩展元数据
 // 及任意未知字段不会进入备份。Gecko 的 places.sqlite 同时保存历史，不予读取。
-private struct VaultBookmarks {
+struct VaultBookmarks {
     typealias Object = [String:Any]
     let url: URL
     let original: Data?
     var document: Object = [:]
     var roots: [String:Object] = [:]
     var urls = [String]()
+    var existingURLs = Set<String>()
     var maxID: Int64 = 3
     var entries = 0
 
@@ -387,6 +388,7 @@ private struct VaultBookmarks {
         guard depth < 48, entries <= 50_000 else { throw Problem("书签数量或层级超过限制。") }
         if let value = node["id"] as? String, let n = Int64(value) { maxID = max(n,maxID) }
         if node["type"] as? String == "url" {
+            if let link = node["url"] as? String { existingURLs.insert(link) }
             if let link = node["url"] as? String, VaultPayload.safeURL(link) {
                 // 必须在追加前检查。最后一项之后没有下一次递归，超限快照将无法恢复。
                 guard urls.count < 10_000 else { throw Problem("可备份的书签超过 10000 条。") }
@@ -399,8 +401,8 @@ private struct VaultBookmarks {
 
     // 仅补回缺失的网址。保留已有文件夹、标题、不符合导出条件的书签和其他浏览器字段。
     // 没有书签文件时才建立标准根。浏览器在下次启动时自行重建校验和。
-    mutating func merging(_ links: [String]) throws -> Data? {
-        var seen = Set(urls)
+    mutating func merging(_ links: [String],titles:[String:String] = [:]) throws -> Data? {
+        var seen = existingURLs
         let additions = links.filter { seen.insert($0).inserted }
         guard !additions.isEmpty else { return nil }
         // seen 只用于去重。原文件中重复网址仍占用条目，合并结果也必须能再次创建快照。
@@ -417,7 +419,7 @@ private struct VaultBookmarks {
         }
         for link in additions {
             maxID += 1
-            children.append(["name":URLComponents(string:link)?.host ?? link,"type":"url","url":link,
+            children.append(["name":titles[link] ?? URLComponents(string:link)?.host ?? link,"type":"url","url":link,
                              "id":String(maxID),"guid":UUID().uuidString.lowercased(),
                              "date_added":String(Int64((Date().timeIntervalSince1970 + 11644473600) * 1_000_000))])
         }

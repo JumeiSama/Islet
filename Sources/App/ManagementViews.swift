@@ -139,6 +139,9 @@ struct BatchEditor: View {
                 Toggle("设置代理",isOn:$changeProxy)
                 Picker("网络出口",selection:$proxy) {
                     Text("系统网络（同时关闭自动地区匹配）").tag(nil as UUID?)
+                    ForEach(store.library.groups) { item in
+                        Text("代理组 · \(item.name) · \(item.members.count) 个节点").tag(Optional(item.id))
+                    }
                     ForEach(store.library.nodes) { node in
                         Text("\(node.name) · \(node.server):\(String(node.port))").tag(Optional(node.id))
                     }

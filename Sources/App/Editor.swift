@@ -19,12 +19,18 @@ struct EditProfile: View {
         }
     }
     var body: some View {
+        let report = store.compatibility(profile)
+        let initialized = isExisting && FileManager.default.fileExists(atPath:store.storage.browserData(profile.id).path)
+        let assigned = isExisting && store.library.assignedBrowsers.contains(profile.id)
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:10) {
                 Image(systemName:"slider.horizontal.3").foregroundStyle(Color.sea)
                 Text(isExisting ? "编辑环境" : "新建环境").font(.title2.bold())
                 Spacer()
                 Text(profile.browser.rawValue).font(.callout).foregroundStyle(Color.secondaryInk)
+                if KernelFeed.browsers.contains(profile.browser) {
+                    KernelOriginButton(browser: profile.browser, binary: try? store.resolveBrowser(profile))
+                }
             }.padding(.horizontal,22).padding(.top,18)
             LensPicker(label:"设置类别",value:$section,
                        items:[(0,"基本信息"),(1,"指纹参数"),(2,"隐私保护"),(3,"代理地区"),(5,"内核 QA"),(4,"离线演示")])
@@ -38,7 +44,9 @@ struct EditProfile: View {
                             ForEach(Browser.allCases,id:\.self) { b in
                                 Text(b.rawValue + (store.binaryFor(b) == nil ? " · 未安装" : "")).tag(b)
                             }
-                        }.disabled(isExisting && FileManager.default.fileExists(atPath:store.storage.browserData(profile.id).path))
+                        }.disabled(initialized || assigned)
+                            .help(initialized ? "已有浏览器资料。请复制配置后再更换内核。" :
+                                  assigned ? "请先撤销这个环境的商店和本地扩展分配。" : "选择环境使用的浏览器。")
                         if profile.browser == .isletGecko {
                             Text("可在「内核管理」更新版本，或使用与管理器同目录的 IsletGecko.app。")
                                 .font(.callout).foregroundStyle(.secondary)
@@ -48,17 +56,28 @@ struct EditProfile: View {
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         TextField("启动首页",text:$profile.homepage,prompt:Text("留空打开本地环境检测页"))
+                        Toggle("启动时另开默认书签页",isOn:Binding(
+                            get:{ profile.openLinks ?? (!isExisting && store.library.linksForNew == true) },
+                            set:{ profile.openLinks = $0 }))
+                            .help("在工具中的「默认书签」统一编辑内容。清单为空时不会打开空白页。")
                         ProfileDetailsFields(store:store,profile:$profile)
                     }
                     Section("网络出口") {
-                        if store.library.nodes.count > 12 {
-                            TextField("查找节点",text:$search,prompt:Text("输入名称或服务器地址"))
+                        if store.library.nodes.count + store.library.groups.count > 12 {
+                            TextField("查找出口",text:$search,prompt:Text("输入组名、节点或服务器地址"))
                         }
                         Picker("代理",selection:$profile.proxy) {
                             Text("系统网络（不指定代理）").tag(nil as UUID?)
+                            ForEach(store.library.groups.filter { $0.id == profile.proxy || search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { g in
+                                Text("代理组 · \(g.name) · \(g.members.count) 个节点").tag(Optional(g.id))
+                            }
                             ForEach(options) { n in
                                 Text("\(n.name)  ·  \(n.kind.uppercased())  ·  \(n.server):\(String(n.port))  ·  \(String(n.id.uuidString.prefix(4)))").tag(Optional(n.id))
                             }
+                        }
+                        if let group = store.library.group(profile.proxy) {
+                            Text(group.policy.title + " · " + (group.live && !profile.needsRegion ? "运行中允许故障切换" : "启动时检测，运行中固定出口"))
+                                .font(.callout).foregroundStyle(.secondary)
                         }
                         if store.library.node(profile.proxy)?.insecure == true {
                             Label("此节点跳过 TLS 证书校验，请确认来源。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)
@@ -86,7 +105,19 @@ struct EditProfile: View {
             } else {
                 ProtectionPanel(fingerprint:$profile.fingerprint,proxied:profile.proxy != nil,custom:profile.browser == .isletChromium)
             }
-            if let problem { Text(problem).foregroundStyle(.red).padding(.horizontal,20).padding(.bottom,10) }
+            if let problem {
+                Text(problem).foregroundStyle(Color.danger).padding(.horizontal,20).padding(.bottom,10)
+            } else if section != 4 && section != 5 {
+                HStack(alignment:.top,spacing:8) {
+                    let blocked = report.level == .incompatible || report.level == .missing
+                    Image(systemName:blocked ? "exclamationmark.triangle" : report.level == .review ? "info.circle" : "checkmark.circle")
+                        .foregroundStyle(blocked ? Color.danger : Color.sea)
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(report.title).fontWeight(.medium)
+                        Text(report.detail).foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
+                    }
+                }.font(.callout).padding(.horizontal,20).padding(.vertical,8).accessibilityElement(children:.combine)
+            }
             Divider()
             HStack {
                 if section == 1 {
@@ -122,7 +153,7 @@ struct EditProfile: View {
                     }.buttonStyle(ActionStyle(primary:false)).disabled(testing || !KernelQA.available)
                 } else {
                     Button("保存并检测") { save(inspect:true) }.buttonStyle(ActionStyle(primary:false))
-                        .disabled(profile.name.trimmed.isEmpty)
+                        .disabled(profile.name.trimmed.isEmpty || report.level == .missing || report.level == .incompatible)
                         .help("本次启动仅打开检测页，保留原来的启动首页")
                 }
                 Button("保存环境") { save(inspect:false) }.buttonStyle(ActionStyle())
@@ -130,6 +161,7 @@ struct EditProfile: View {
             }.padding(.horizontal,18).padding(.vertical,12)
         }.frame(width:610,height:630).background(Color.pane).tint(.sea)
             .interactiveDismissDisabled(testing)
+            .onChange(of:profile) { _,_ in problem = nil }
             .sheet(isPresented:$importing) { ImportView(store:store) }
     }
 

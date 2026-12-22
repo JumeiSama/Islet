@@ -23,7 +23,7 @@ private struct ControlSurface: ViewModifier {
 }
 
 // 仅在单个控件内做反馈，不让鼠标移入触发整个环境列表重新求值。
-// 视觉缩放不改变占位，指针松开时仍命中原来的按钮。
+// 悬停只改变底色，连续扫过整张表时不产生按钮跳动。
 struct PressFeedback: ViewModifier {
     let pressed: Bool
     @State private var hovered = false
@@ -33,8 +33,8 @@ struct PressFeedback: ViewModifier {
         content
             .brightness(enabled && pressed ? -0.07 : 0)
             .background(Color.sea.opacity(enabled && hovered ? 0.09 : 0), in: Capsule())
-            .scaleEffect(still || !enabled ? 1 : pressed ? 0.946 : hovered ? 1.022 : 1)
-            .animation(still ? nil : .spring(duration: pressed ? 0.12 : 0.28, bounce: 0.22), value: pressed)
+            .scaleEffect(still || !enabled ? 1 : pressed ? 0.985 : 1)
+            .animation(still ? nil : .easeOut(duration:0.12), value: pressed)
             .animation(still ? nil : .easeOut(duration: 0.15), value: hovered)
             .opacity(enabled ? 1 : 0.48)
             .contentShape(Rectangle())
@@ -60,6 +60,17 @@ struct ActionStyle: ButtonStyle {
 struct QuietPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.modifier(PressFeedback(pressed:configuration.isPressed))
+    }
+}
+
+// 行按钮采用相同宽度和文字层级，保留图标和动词，避免只靠颜色表达启停。
+struct RowActionStyle:ButtonStyle {
+    var running = false
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label.font(.system(size:13,weight:.medium))
+            .foregroundStyle(running ? Color.danger : Color.sea)
+            .frame(width:68,height:32)
+            .modifier(PressFeedback(pressed:configuration.isPressed))
     }
 }
 
@@ -89,13 +100,13 @@ struct LensPicker<Value: Hashable>: View {
                 Button { value = item.0 } label: {
                     Text(item.1).font(.system(size:13,weight:selected ? .semibold : .medium))
                         .monospacedDigit().lineLimit(1)
-                        .padding(.horizontal,expand ? 4 : 13)
+                        .padding(.horizontal,expand ? 4 : 10)
                         .frame(maxWidth:expand ? .infinity : nil, minHeight:30)
                         .foregroundStyle(selected ? Color.sea : Color.secondaryInk)
                         .background {
                             if selected {
-                                Capsule().fill(Color.surface)
-                                    .shadow(color:.black.opacity(0.10),radius:3,y:1)
+                                RoundedRectangle(cornerRadius:8).fill(Color.surface)
+                                    .shadow(color:.black.opacity(0.055),radius:2,y:1)
                                     .matchedGeometryEffect(id:"selection", in:lens)
                             }
                         }
@@ -105,8 +116,8 @@ struct LensPicker<Value: Hashable>: View {
                     .onKeyPress(.rightArrow) { move(1) }
                     .accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }.padding(3).background(Color.ink.opacity(0.065),in:Capsule())
-            .animation(still ? nil : .spring(duration:0.3,bounce:0.15),value:value)
+        }.padding(3).background(Color.ink.opacity(0.055),in:RoundedRectangle(cornerRadius:10))
+            .animation(still ? nil : .easeInOut(duration:0.16),value:value)
             .accessibilityElement(children:.contain).accessibilityLabel(label)
     }
 }
@@ -117,9 +128,9 @@ extension View {
         toggleStyle(.switch).controlSize(.regular).tint(Color.action)
     }
     func board() -> some View {
-        let shape = RoundedRectangle(cornerRadius:18, style:.continuous)
+        let shape = RoundedRectangle(cornerRadius:12, style:.continuous)
         return background(Color.surface).clipShape(shape)
             .overlay(shape.strokeBorder(Color.hairline).allowsHitTesting(false))
-            .shadow(color:Color.black.opacity(0.045),radius:10,y:4)
+
     }
 }

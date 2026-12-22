@@ -18,3 +18,21 @@ typedef struct {
 extern "C"
 #endif
 ISGPUIdentity ISMatchGPU(const char *model);
+
+// 只向管理器返回站点级统计。C ABI 使 Swift 不依赖 C++ 容器的布局。
+// host 仅在回调期间有效，调用方须立即复制。
+#ifdef __cplusplus
+extern "C" {
+#endif
+typedef void (*ISSiteVisitor)(void *context, const char *host, int64_t total,
+                              int64_t secure, int64_t httpOnly);
+int32_t ISVisitSites(const char *path, bool gecko, void *context, ISSiteVisitor visitor);
+// 将确认时看到的三项统计一起传入。指针只借用到调用返回，C++ 不缓存域名。
+typedef struct {
+    const char *host;
+    int64_t total, secure, httpOnly;
+} ISSiteRemoval;
+int32_t ISClearSites(const char *path, bool gecko, const ISSiteRemoval *sites, int32_t count);
+#ifdef __cplusplus
+}
+#endif

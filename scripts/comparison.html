@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Islet · 五款浏览器功能对比与路线</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: #f8fafb;
+        --surface: #fff;
+        --ink: #18252e;
+        --quiet: #50606b;
+        --sea: #006970;
+        --soft: #edf7f6;
+        --line: #d8e0e4;
+        --control: #7f8e97;
+        color: var(--ink);
+        background: var(--paper);
+        font:
+          16px/1.68 -apple-system,
+          BlinkMacSystemFont,
+          'PingFang SC',
+          'Microsoft YaHei',
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+        scroll-padding: 24px;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #16191d;
+          --surface: #20262c;
+          --ink: #eef3f6;
+          --quiet: #b1bdc6;
+          --sea: #80d9da;
+          --soft: #173437;
+          --line: #414950;
+          --control: #819199;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0 auto;
+        padding: 0 clamp(16px, 4vw, 64px) 64px;
+        max-width: 1560px;
+      }
+      a {
+        color: var(--sea);
+        text-underline-offset: 4px;
+      }
+      a:hover {
+        text-decoration-thickness: 2px;
+      }
+      :focus-visible {
+        outline: 3px solid var(--sea);
+        outline-offset: 3px;
+      }
+      header,
+      footer,
+      .brand,
+      nav,
+      .bar,
+      fieldset,
+      label {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header,
+      footer {
+        border-bottom: 1px solid var(--line);
+        padding-block: 16px;
+        justify-content: space-between;
+        gap: 8px 24px;
+      }
+      .brand {
+        gap: 12px;
+        font-weight: 600;
+        font-size: 1.4rem;
+      }
+      .brand span {
+        font-size: 0.9rem;
+        font-weight: 500;
+        color: var(--quiet);
+      }
+      nav {
+        gap: 4px 24px;
+      }
+      nav a {
+        color: var(--ink);
+        text-decoration: none;
+        padding-block: 8px;
+      }
+      nav a:hover {
+        color: var(--sea);
+        text-decoration: underline;
+      }
+      h1,
+      h2,
+      h3 {
+        font-weight: 600;
+        line-height: 1.35;
+        text-wrap: balance;
+        margin: 0 0 16px;
+      }
+      h1 {
+        font-size: clamp(1.65rem, 3.1vw, 2.65rem);
+      }
+      h2 {
+        font-size: clamp(1.35rem, 2vw, 1.85rem);
+        margin-top: 56px;
+      }
+      h3 {
+        margin-top: 32px;
+        font-size: 1.15rem;
+      }
+      p {
+        max-width: 75em;
+        margin: 12px 0;
+      }
+      .intro {
+        padding: 40px 0 20px;
+      }
+      .intro p,
+      .muted,
+      output,
+      footer {
+        color: var(--quiet);
+      }
+      .intro p {
+        margin: 0;
+      }
+      .controls {
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      fieldset {
+        min-width: 0;
+        margin: 0;
+        border: none;
+        gap: 4px 20px;
+        padding: 0;
+      }
+      label {
+        cursor: pointer;
+        min-height: 44px;
+        gap: 8px;
+      }
+      input[type='checkbox'] {
+        margin: 0;
+        accent-color: var(--sea);
+        width: 18px;
+        height: 18px;
+      }
+      .bar {
+        gap: 12px 24px;
+        justify-content: space-between;
+      }
+      input[type='search'],
+      select,
+      button {
+        color: var(--ink);
+        background: var(--surface);
+        padding: 8px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--control);
+        font: inherit;
+        min-height: 44px;
+        max-width: 100%;
+      }
+      button {
+        cursor: pointer;
+        padding-inline: 16px;
+      }
+      button:hover,
+      button:active {
+        background: var(--soft);
+        border-color: var(--sea);
+      }
+      .filters {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      select {
+        cursor: pointer;
+      }
+      .filters input {
+        width: 15em;
+      }
+      .refs p {
+        overflow-wrap: anywhere;
+      }
+      .refs a {
+        white-space: normal;
+      }
+      .kernels td {
+        overflow-wrap: anywhere;
+      }
+      output {
+        font-size: 0.94rem;
+      }
+      .submatrix h3 {
+        margin-bottom: 12px;
+      }
+      table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+        font-size: 0.94rem;
+        line-height: 1.65;
+        table-layout: fixed;
+      }
+      th,
+      td {
+        padding: 14px 16px;
+        text-align: left;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+      }
+      th {
+        font-weight: 600;
+      }
+      thead th {
+        color: var(--quiet);
+        background: var(--paper);
+        border-bottom: 1px solid var(--line);
+      }
+      tr + tr > * {
+        border-top: 1px solid var(--line);
+      }
+      th:first-child {
+        width: 16%;
+      }
+      .matrix th:first-child {
+        width: 12%;
+      }
+      .matrix tr > :nth-child(2),
+      .features tr > :nth-child(3) {
+        background: var(--soft);
+      }
+      .matrix thead th:nth-child(2),
+      .features thead th:nth-child(3) {
+        color: var(--sea);
+      }
+      .features th:nth-child(2) {
+        width: 18%;
+      }
+      .kernels th:last-child {
+        width: 36%;
+      }
+      .kernels a,
+      code {
+        font-family: ui-monospace, monospace;
+        font-size: 0.9em;
+      }
+      details {
+        margin-top: 20px;
+        border-top: 1px solid var(--line);
+        padding: 12px 0;
+      }
+      summary {
+        cursor: pointer;
+        min-height: 44px;
+        padding: 8px 0;
+        color: var(--sea);
+        font-weight: 600;
+      }
+      .words {
+        max-width: 66em;
+      }
+      .words p {
+        margin: 16px 0;
+      }
+      .refs p {
+        line-height: 2.1;
+        max-width: 75em;
+      }
+      .refs strong {
+        display: block;
+      }
+      footer {
+        border-bottom: none;
+        border-top: 1px solid var(--line);
+        margin-top: 48px;
+      }
+      .sr {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+      @media (max-width: 1050px) {
+        .matrix th:first-child {
+          width: 15%;
+        }
+        th,
+        td {
+          padding: 12px;
+        }
+      }
+      @media (max-width: 800px) {
+        .intro {
+          padding: 28px 0 16px;
+        }
+        h2 {
+          margin-top: 40px;
+        }
+        nav {
+          gap: 0 16px;
+          font-size: 0.94rem;
+        }
+        fieldset {
+          gap: 0 16px;
+          margin-bottom: 12px;
+        }
+        table,
+        tbody,
+        tr,
+        td,
+        th {
+          display: block;
+        }
+        thead {
+          position: absolute;
+          clip-path: inset(50%);
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+        }
+        tr + tr > * {
+          border-top: 0;
+        }
+        tbody tr th:first-child,
+        .matrix tbody tr th:first-child {
+          width: 100%;
+          background: var(--paper);
+          padding: 12px 16px;
+          border-bottom: 1px solid var(--line);
+          font-size: 1rem;
+        }
+        tr + tr th {
+          border-top: 1px solid var(--line);
+        }
+        td {
+          padding: 12px 16px;
+        }
+        td::before {
+          content: attr(data-label);
+          display: block;
+          font-weight: 600;
+          margin-bottom: 4px;
+          color: var(--quiet);
+        }
+        .matrix td:nth-child(2)::before,
+        .features td:nth-child(3)::before {
+          color: var(--sea);
+        }
+        .filters {
+          width: 100%;
+          display: grid;
+          grid-template-columns: 1fr auto;
+        }
+        .filters input {
+          width: 100%;
+          min-width: 0;
+        }
+        .filters select {
+          grid-column: 1 / -1;
+        }
+        .bar {
+          gap: 8px;
+        }
+        .intro p {
+          font-size: 0.94rem;
+        }
+      }
+      @media (max-width: 510px) {
+        header {
+          gap: 8px;
+        }
+        nav {
+          gap: 0;
+          justify-content: space-between;
+          width: 100%;
+          font-size: 0.875rem;
+        }
+        nav a {
+          padding-block: 10px;
+        }
+        fieldset {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          width: 100%;
+          gap: 0 12px;
+          margin-bottom: 4px;
+        }
+        .intro {
+          padding: 24px 0 14px;
+        }
+        .filters {
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+      }
+      @media (max-width: 370px) {
+        nav {
+          gap: 2px 10px;
+          justify-content: flex-start;
+        }
+        nav a {
+          padding: 7px 0;
+        }
+        nav a:nth-last-child(2),
+        nav a:last-child {
+          margin-right: 4px;
+        }
+      }
+      @media print {
+        body {
+          padding: 0;
+        }
+        nav,
+        .controls,
+        footer,
+        #noresults {
+          display: none;
+        }
+        h2,
+        h3 {
+          break-after: avoid;
+        }
+        tr {
+          break-inside: avoid;
+        }
+        th,
+        td {
+          font-size: 9pt;
+          padding: 6px;
+        }
+        table {
+          overflow: visible;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header id="start">
+      <div class="brand">
+        <img src="%%ICON%%" alt="" width="36" height="36" />Islet <span>屿境浏览器</span>
+      </div>
+      <nav aria-label="目录">
+        <a href="#compare">对比</a><a href="#changes">P0 与 P1</a><a href="#origin">内核来源</a
+        ><a href="#roadmap">路线</a><a href="#sources">来源</a>
+      </nav>
+    </header>
+    <main>
+      <section id="compare">
+        <div class="intro">
+          <h1>五款浏览器的功能对比</h1>
+          <p>
+            %%DATE%%核查 · Islet %%VERSION%% 本地开发版与四款产品的公开资料对照。核查时正式下载为 %%STABLE%%。
+          </p>
+        </div>
+        <div class="controls" hidden>
+          <div class="bar">
+            <fieldset aria-label="选择要和 Islet 比较的产品">
+              <label><input type="checkbox" checked />Ant Browser</label>
+              <label><input type="checkbox" checked />AdsPower</label>
+              <label><input type="checkbox" />GoLogin</label>
+              <label><input type="checkbox" />Multilogin</label>
+            </fieldset>
+            <div class="filters">
+              <select id="category" aria-label="对比类别">
+                <option>所有类别</option>
+                <option>环境与浏览器</option>
+                <option>代理、数据与扩展</option>
+                <option>协作、工作流和发布</option>
+              </select>
+              <input type="search" aria-label="搜索对比项" id="query" placeholder="搜索功能或关键词" />
+              <button id="reset" type="button">重置</button>
+            </div>
+          </div>
+          <output id="count" aria-live="polite"></output>
+        </div>
+        <p id="noresults" hidden>未找到匹配项。可以切换产品或清除筛选。</p>
+        %%MATRIX%%
+        <details>
+          <summary>查看主要差距和开发建议</summary>
+          <div class="words">%%SUMMARY%%</div>
+        </details>
+        <p class="muted">
+          “未确认”表示所查材料不足。未登录四款竞品付费账户逐项实测，功能可能受平台、角色、版本和套餐限制。
+        </p>
+      </section>
+      <section id="changes">
+        <h2>八项 P0 与 P1 的版本变化</h2>
+        %%FEATURES%%
+      </section>
+      <section id="origin">
+        <h2>双内核从哪里来</h2>
+        <p>
+          Islet 自行维护上游源码补丁。表中的 r 数字表示 Islet 补丁修订。Chromium 来自 main 开发线。独立 Gecko
+          QA 只用于本机测试。
+        </p>
+        %%KERNEL%%
+        <p class="muted">内核元数据来自实际成品。%%VERIFIED%%本次没有重新编译上游源码。临时签名，未公证。</p>
+        <h3>后续如何更新</h3>
+        <div class="words">
+          <p>
+            管理器默认关闭内核自动更新。启用后先检查一次，此后运行期间约每 12
+            小时复查签名清单。下载与安装使用独立目录，已启动的环境保持原版本。手动回退会暂停自动更新。
+          </p>
+          <p>
+            建议优先跟进上游安全修复。Firefox 跟随受维护的正式版，Chromium 的日常版改用稳定分支，main
+            留在预览渠道。每次同步都要核对补丁、在干净环境构建、完成回归和签名公证，再分批推送。回退内核前先用旧资料副本验证兼容性。
+          </p>
+        </div>
+      </section>
+      <section id="roadmap">
+        <h2>下一阶段开发路线</h2>
+        <p class="muted">
+          以下是建议的后续工作和验收目标。已完成的八项修改及其限制见<a href="#changes">版本变化</a>。
+        </p>
+        <h3>正式发布前</h3>
+        %%GOALS%%
+        <div class="words">
+          <h3>下一批本地功能</h3>
+          %%PLANS%%
+        </div>
+      </section>
+      <section id="sources">
+        <h2>资料来源</h2>
+        <p class="muted">
+          本报告可离线阅读。收录 %%COUNT%% 条产品资料链接，打开原文需联网。网页内容后续可能变化。
+        </p>
+        %%SOURCES%%
+        <div class="refs">%%EVIDENCE%%</div>
+      </section>
+    </main>
+    <footer><span>Islet %%VERSION%% · 构建 %%BUILD%%</span><a href="#start">回到顶部 ↑</a></footer>
+    <script>
+      // 只用隐藏列和行实现筛选。不开网络连接，禁用脚本时完整表格仍然可读。
+      const inputs = [...document.querySelectorAll('fieldset input')]
+      const category = document.getElementById('category')
+      const query = document.getElementById('query')
+      function refresh() {
+        const enabled = [true, true, ...inputs.map((el) => el.checked)]
+        const phrase = query.value.trim().toLowerCase()
+        let count = 0
+        document.querySelectorAll('.submatrix').forEach((section, n) => {
+          const matched = !category.selectedIndex || category.selectedIndex === n + 1
+          let visible = 0
+          section.querySelectorAll('tr').forEach((row) => {
+            const cells = [...row.children]
+            cells.forEach((cell, i) => (cell.hidden = !enabled[i]))
+            if (row.parentElement.tagName !== 'TBODY') return
+            const search = cells
+              .filter((cell) => !cell.hidden)
+              .map((cell) => cell.textContent)
+              .join(' ')
+              .toLowerCase()
+            row.hidden = !matched || !search.includes(phrase)
+            if (!row.hidden) visible++
+          })
+          count += visible
+          section.hidden = !visible
+        })
+        document.getElementById('count').textContent =
+          '显示 ' + count + ' / %%ITEMS%% 项 · ' + (enabled.filter(Boolean).length - 1) + ' 款产品'
+        document.getElementById('noresults').hidden = !!count
+      }
+      function reset() {
+        inputs.forEach((choice, i) => (choice.checked = i === 0 || (i === 1 && innerWidth > 800)))
+        query.value = ''
+        category.selectedIndex = 0
+        refresh()
+      }
+      document.getElementById('reset').onclick = reset
+      document.querySelector('.controls').addEventListener('input', refresh)
+      document.querySelector('.controls').hidden = false
+      reset()
+    </script>
+  </body>
+</html>

@@ -56,7 +56,7 @@ enum EnvironmentSheets {
 
     // 首页是明文列。除模型已有的协议和用户信息检查外，阻止把常见登录链接
     // 及其令牌作为配置传播。报错不回显可能含有私密信息的原文。
-    private static func checkHome(_ text:String) throws {
+    static func checkHome(_ text:String) throws {
         guard !text.isEmpty else { return }
         guard let parts = URLComponents(string:text), parts.user == nil, parts.password == nil,
               ["http","https"].contains(parts.scheme?.lowercased()), parts.host?.isEmpty == false,
@@ -78,8 +78,8 @@ enum EnvironmentSheets {
         let names:[UUID:String]
         let ids:[String:[UUID]]
         init(_ library:Library) {
-            names = Dictionary(uniqueKeysWithValues:library.nodes.map { ($0.id,$0.name.trimmed) })
-            ids = Dictionary(grouping:library.nodes,by:{ $0.name.trimmed }).mapValues { $0.map(\.id) }
+            names = Dictionary(uniqueKeysWithValues:library.exits.map { ($0.id,$0.name.trimmed) })
+            ids = Dictionary(grouping:library.exits,by:{ $0.name.trimmed }).mapValues { $0.map(\.id) }
         }
         func resolve(_ name:String) throws -> UUID? {
             if name.isEmpty { return nil }
@@ -195,7 +195,9 @@ enum EnvironmentSheets {
         let proxies = Proxies(store.library)
         let changed = Set(plan.changes.map(\.id))
         var names = Set(current.values.filter { !changed.contains($0.id) }.map { $0.name.trimmed.lowercased() })
-        let assigned = Set((store.library.deployments ?? []).flatMap { $0.targets })
+        // 新建环境即使尚无浏览器目录，也可能已经分配了本地扩展。
+        // 与编辑器统一保护两种分配，避免表格导入留下无法加载的跨内核绑定。
+        let assigned = store.library.assignedBrowsers
         for change in plan.changes {
             do {
                 let p = change.after
