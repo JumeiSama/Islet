@@ -9,6 +9,10 @@ import tempfile
 import threading
 import time
 
+# 和内核构建的冒烟测试使用相同的关闭规则。任何超时或错误退出都中止验收。
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'Kernel/Chromium'))
+from exit_checks import clean_exit
+
 # 无头 Chromium 不会弹出用户授权框，使用标准测试协议对临时回环源设置
 # 允许或拒绝，不在发布版中改变权限策略，也不传入任何模拟坐标。
 GRANT = r'''
@@ -93,13 +97,7 @@ def exercise(app, allowed):
             if controller is not None:
                 controller.terminate()
                 controller.wait(timeout=5)
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
+            clean_exit(child, app)
             server.shutdown()
         print(app.name,allowed,server.result,flush=True)
         assert server.result == ([[35.5,-122.3,50000]]*2 if allowed else [1,1])

@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import time
 
+from exit_checks import clean_exit
+
 # 两种运行方式复用同一段普通页面代码和同一张期望表，避免测试条件随退出方式改变。
 PAGE = """<!doctype html><body><script>
   const gl = document.createElement('canvas').getContext('webgl');
@@ -50,8 +52,8 @@ class Probe(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def managed(args):
-    # 管理器仅向自己持有的主进程发送 SIGTERM。以新端口和一次性路径接收每一轮的
+def managed(args, app):
+    # 管理器只通知它启动的主进程。以新端口和一次性路径接收每一轮的
     # 实际页面结果，不能让上轮页面或不同的浏览器会话误报成功。无需网页调试端口。
     with HTTPServer(('127.0.0.1', 0), Probe) as server, tempfile.TemporaryFile() as log:
         server.route = '/' + secrets.token_hex(16)
@@ -65,12 +67,7 @@ def managed(args):
                 server.handle_request()
             if proc.poll() is not None or server.receipt is None:
                 raise RuntimeError('未取得页面回执或浏览器在请求停止前已退出')
-            proc.terminate()
-            # 与管理器等待有序退出的时间一致。超时后清理进程，并把超时作为测试失败。
-            status = proc.wait(timeout=4)
-            if status != 0:
-                log.seek(0)
-                raise RuntimeError(f'主进程退出码 {status}，日志 {log.read().decode(errors="replace")[-500:]}')
+            clean_exit(proc, app)
             return server.receipt
         finally:
             if proc.poll() is None:
@@ -95,16 +92,24 @@ def run():
             if flags:
                 args.append('--disable-blink-features=' + flags)
             if options.managed_exit:
-                actual = managed(args)
+                actual = managed(args, options.app)
                 if actual != expected:
                     raise SystemExit(f'管理器页面回执不符，期望 {expected}，实际 {actual!r}')
             else:
                 # 保留独立内核构建的原有命令行测试。无论 DOM 是否正确，非零退出都算失败。
-                result = subprocess.run(args + ['--dump-dom', page.as_uri()], capture_output=True, timeout=90, text=True)
-                if result.returncode:
-                    raise SystemExit(f'退出码 {result.returncode}，回执 {result.stdout[:180]}，日志 {result.stderr[-1600:]}')
-                if '<body>' + expected + '</body>' not in result.stdout:
-                    raise SystemExit('接口状态与预期不同，请检查 WebGL 可用性和实际输出 ' + result.stdout[:200])
+                # 子进程可能继承文件描述符。使用临时文件和 wait 分别判断主进程状态、
+                # 页面内容和看门狗，不能因读取管道等不到 EOF 就误诊主进程超时。
+                with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as log:
+                    result = subprocess.run(args + ['--dump-dom', page.as_uri()],
+                                            stdout=out, stderr=log, timeout=60)
+                    out.seek(0)
+                    log.seek(0)
+                    html = out.read().decode(errors='replace')
+                    errors = log.read().decode(errors='replace')
+                if result.returncode or 'watchdog expired' in errors:
+                    raise SystemExit(f'退出码 {result.returncode}，回执 {html[:180]}，日志 {errors[-1600:]}')
+                if '<body>' + expected + '</body>' not in html:
+                    raise SystemExit('接口状态与预期不同，请检查 WebGL 可用性和实际输出 ' + html[:200])
             print('PASS', flags or 'default', expected, flush=True)
 
 

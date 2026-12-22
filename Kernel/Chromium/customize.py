@@ -1,4 +1,4 @@
-"""在固定版本 Chromium 源码上增加三个接口权限，并独立命名 macOS 应用。"""
+"""在固定提交上应用 IsletChromium 的品牌、浏览设置和 macOS 退出修复。"""
 from pathlib import Path
 import subprocess
 import sys
@@ -22,6 +22,32 @@ brand = 'chrome/app/theme/chromium/BRANDING'
 for key in ['PRODUCT_FULLNAME', 'PRODUCT_SHORTNAME','PRODUCT_INSTALLER_FULLNAME','PRODUCT_INSTALLER_SHORTNAME']:
     edit(brand, key+'=Chromium', key+'=IsletChromium')
 edit(brand,'MAC_BUNDLE_ID=org.chromium.Chromium','MAC_BUNDLE_ID=local.islet.chromium')
+# 上游采用 C++20。只改 macOS 线程进入系统调度队列时的请求等级，保留
+# TaskTracker、网络服务写回和 watchdog 的原有判断。先在所有补丁的锚点
+# 验证通过后一起写盘，避免上游代码移动时生成只有一半修复的应用。
+policy = src / 'base/threading/islet_shutdown_qos.h'
+header_text = Path(__file__).with_name('ShutdownQoS.h').read_text()
+if not policy.exists() or policy.read_text() != header_text:
+    changes[policy] = header_text
+apple = 'base/threading/platform_thread_apple.mm'
+edit(apple, '#include "base/threading/thread_id_name_manager.h"', '''#include "base/threading/thread_id_name_manager.h"
+#if BUILDFLAG(IS_MAC)
+#include "base/threading/islet_shutdown_qos.h"
+#endif''')
+edit(apple, '    pthread_set_qos_class_self_np(*qos_class, 0);', '''#if BUILDFLAG(IS_MAC)
+    *qos_class = islet::WorkerQoS(*qos_class, getprogname());
+#endif
+    pthread_set_qos_class_self_np(*qos_class, 0);''')
+main = 'chrome/app/chrome_main.cc'
+edit(main, '#include "chrome/app/chrome_main_mac.h"', '''#include "chrome/app/chrome_main_mac.h"
+#include "base/threading/islet_shutdown_qos.h"''')
+edit(main, '  SetUpBundleOverrides();', '''  SetUpBundleOverrides();
+  // A suppressed renderer can otherwise outlive the profile and hold stdio.
+  if (!command_line->HasSwitch(switches::kProcessType) &&
+      !command_line->HasSwitch(switches::kDisableRendererBackgrounding) &&
+      islet::BackgroundQueueStalled()) {
+    command_line->AppendSwitch(switches::kDisableRendererBackgrounding);
+  }''')
 # 与系统 Chromium 使用不同的钥匙串项目，避免新应用请求现有浏览器的凭据。
 # 保留上游的随机密钥生成、加密和系统权限校验。名称固定，升级时不要随版本改名。
 keychain = 'components/os_crypt/common/keychain_password_mac.mm'

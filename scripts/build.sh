@@ -43,6 +43,8 @@ done
 xcrun clang -Wall -Wextra -O2 -I"$yaml/include" -c Sources/Core/Ports.c -o "$tmp/obj/Ports.o"
 # 与两个浏览器共享型号表，不在 Swift 中额外维护一份易漂移的型号映射。
 xcrun clang++ -std=c++17 -Wall -Wextra -O2 -I"$yaml/include" -c Sources/Core/GPU.cpp -o "$tmp/obj/GPU.o"
+# C++17 只读确认本次 Chromium Helper 已结束，避免主进程先退出时提前解锁。
+xcrun clang++ -std=c++17 -Wall -Wextra -O2 -I"$yaml/include" -c Sources/Core/ChromiumChildren.cpp -o "$tmp/obj/ChromiumChildren.o"
 # C++17 通过固定查询只返回站点统计，SQLite 使用 macOS 系统库。
 xcrun clang++ -std=c++17 -Wall -Wextra -O2 -I"$yaml/include" -c Sources/Core/SiteData.cpp -o "$tmp/obj/SiteData.o"
 [[ ${1:-} != core ]] || exit 0
@@ -58,7 +60,7 @@ fi
 if [[ ${1:-} == test ]]; then
   xcrun clang++ -std=c++17 -Wall -Wextra Tests/GPUCatalog.cpp -o "$tmp/GPUCatalog"
   "$tmp/GPUCatalog"
-  xcrun swiftc -D ISLET_TESTS "${common[@]}" Sources/App/{Model,Runtime,Subscription}.swift Tests/{Tests,OperationsTests,SiteDataTests,FingerprintTests,ProxyRegionTests,FirefoxTests,ManagementTests,WorkspaceTests,ProfileOpsTests,ProxyToolsTests,VaultTests,WindowToolsTests,SheetsTests,AddonToolsTests}.swift -o .build/Tests
+  xcrun swiftc -D ISLET_TESTS "${common[@]}" Sources/App/{Model,Runtime,Subscription}.swift Tests/{Tests,ShutdownTests,OperationsTests,SiteDataTests,FingerprintTests,ProxyRegionTests,FirefoxTests,ManagementTests,WorkspaceTests,ProfileOpsTests,ProxyToolsTests,VaultTests,WindowToolsTests,SheetsTests,AddonToolsTests}.swift -o .build/Tests
   .build/Tests "${@:2}"
   exit 0
 fi

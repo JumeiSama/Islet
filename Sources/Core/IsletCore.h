@@ -24,6 +24,17 @@ ISGPUIdentity ISMatchGPU(const char *model);
 #ifdef __cplusplus
 extern "C" {
 #endif
+// C++17 采集浏览器发信号前的 Helper 快照，不缓存资料目录或代理参数。
+typedef struct {
+    int32_t pid;
+    uint64_t seconds, micros;
+} ISBrowserChild;
+int32_t ISChromiumChildren(int32_t parent, ISBrowserChild *result, int32_t capacity);
+bool ISChromiumChildRunning(ISBrowserChild child);
+bool ISChromiumGroupBusy(int32_t group);
+bool ISChromiumHandlesStop(int32_t pid, int32_t signalNumber);
+bool ISChromiumBackgroundStalled(void);
+
 typedef void (*ISSiteVisitor)(void *context, const char *host, int64_t total,
                               int64_t secure, int64_t httpOnly);
 int32_t ISVisitSites(const char *path, bool gecko, void *context, ISSiteVisitor visitor);

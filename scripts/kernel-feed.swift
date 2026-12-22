@@ -4,6 +4,12 @@ import Foundation
 import CryptoKit
 
 let fm = FileManager.default
+// 本地验证包只用于复现退出问题，不应写入正式更新目录或请求签名私钥。
+let shutdownBuild = URL(fileURLWithPath: "dist/IsletChromium.app/Contents/Resources/IsletShutdownBuild")
+if fm.fileExists(atPath: shutdownBuild.path), try String(contentsOf: shutdownBuild, encoding: .utf8) != "gn-source" {
+    FileHandle.standardError.write(Data("本地 Chromium 验证包不能制作正式更新清单。\n".utf8))
+    exit(1)
+}
 let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".config/islet-release")
 let keyPath = dir.appendingPathComponent("feed.ed25519")
 let publicPath = URL(fileURLWithPath:"Resources/KernelFeed.pub")

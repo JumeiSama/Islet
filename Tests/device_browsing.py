@@ -8,6 +8,10 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# 和内核构建的冒烟测试使用相同的关闭规则。任何超时或错误退出都中止验收。
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'Kernel/Chromium'))
+from exit_checks import clean_exit
+
 PAGE = """<!doctype html><meta charset="utf-8"><title>设备能力读数</title>
 <script>
 async function measure(offset, length) {
@@ -137,13 +141,7 @@ def run(app, profile, model, mib, db, vendor='', architecture='', device=''):
             if not site.done.wait(50):
                 raise RuntimeError(f'{app.name} 等待普通网页读数超时')
         finally:
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
+            clean_exit(child, app)
             site.shutdown()
         result = site.result
         print(app.name, model or 'default', result.get('error',''), file=sys.stderr, flush=True)

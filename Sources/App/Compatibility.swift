@@ -128,6 +128,14 @@ struct KernelOrigin {
         if Profile.supportsGPUModel(binary) { features.append("WebGL 型号") }
         if Profile.supportsGPUIdentity(binary) { features.append("WebGPU 型号") }
         if !browser.isGecko && Fingerprint.hasPrivacyRevision2(binary) { features.append("内存与定位限制") }
+        if browser == .isletChromium && Profile.supportsShutdownQoS(binary) {
+            features.append("有序退出")
+            // 本地候选与正式 GN 构建可能使用同一上游提交，不能仅据 SCMRevision
+            // 宣称已完整重编或已发布。只将签名包内约定的来源映射为固定文字。
+            if metadata("Resources/IsletShutdownBuild") == Data("r4-local-relink".utf8) {
+                features.append("本地重链验证版")
+            }
+        }
         return Self(
             upstream: browser.isGecko ? "Firefox" : "Chromium", version: version,
             commit: valid ? source : nil, build: valid ? build : nil, features: features)

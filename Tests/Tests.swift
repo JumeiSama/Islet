@@ -36,6 +36,8 @@ struct Tests {
                 try await integration(storage,portableOnly:true)
                 return
             }
+            try await shutdownTests(Storage(root:dir.appendingPathComponent("shutdown")))
+            if CommandLine.arguments.contains("--shutdown") { return }
             try await packageTests(Storage(root:dir.appendingPathComponent("packages")))
             try await siteDataTests(dir.appendingPathComponent("siteData"))
             if CommandLine.arguments.contains("--data-tools") { return }
@@ -288,12 +290,38 @@ struct Tests {
         defer { try? logFile.close() }
         p.standardError = logFile
         try p.run()
-        let watchdog = Task {
-            try await Task.sleep(nanoseconds:20_000_000_000)
-            if p.isRunning { p.terminate() }
+        // DOM 在关闭前已可读取，不能以有输出代替成功退出。按实际内核检查，
+        // 并把外部 Chrome 的对照状态单独报告，防止误算为 IsletChromium 的修复结果。
+        let isIslet = profile.browser == .isletChromium
+        let limit = ContinuousClock.now + .seconds(isIslet ? 45 : 20)
+        while p.isRunning && ContinuousClock.now < limit {
+            try await Task.sleep(for: .milliseconds(40))
         }
-        defer { watchdog.cancel() }
-        p.waitUntilExit()
+        let timedOut = p.isRunning
+        if timedOut {
+            // 只清理本次新建的临时测试进程。超时后即使收到 0，也算此次验收失败。
+            p.terminate()
+            let deadline = ContinuousClock.now + .seconds(12)
+            while p.isRunning && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            if p.isRunning {
+                kill(p.processIdentifier, SIGKILL)
+                let cleanup = ContinuousClock.now + .seconds(3)
+                while p.isRunning && ContinuousClock.now < cleanup {
+                    try await Task.sleep(for: .milliseconds(40))
+                }
+            }
+        }
+        // isRunning 已确认 Foundation 收到了结束事件。挂起恢复后可能换了
+        // 协作线程，此时再次 waitUntilExit 会进入已错过通知的 RunLoop。
+        try check(!p.isRunning, "临时浏览器仍未退出")
+        let normal = !timedOut && p.terminationReason == .exit && p.terminationStatus == 0
+        if isIslet {
+            try check(normal, "IsletChromium 导出 DOM 后未正常退出，状态 \(p.terminationStatus)，超时 \(timedOut)")
+        } else if !normal {
+            print("WARN: 外部 \(profile.browser.rawValue) 仅验证 DOM，退出状态 \(p.terminationStatus)，超时 \(timedOut)")
+        }
         let bytes = try Data(contentsOf:result)
         if bytes.isEmpty { return try String(contentsOf:log,encoding:.utf8) }
         return String(decoding:bytes,as:UTF8.self)

@@ -244,7 +244,11 @@ extension Store {
             // r4 与 r3 的上游版本号相同，型号和厂商联动需要单独校验。
             let olderIdentity = automatic && incoming == original && item.revision < 4
                 && Profile.supportsGPUIdentity(b.binary)
-            let allowed = incoming >= original && !olderPrivacy && !olderDevice && !olderGPU && !olderIdentity
+            // 发布源尚为 r4 时也不能把带有退出修复的同版本随包内核降级。
+            // 手动回退和环境已锁定的旧版本仍按照用户选择运行。
+            let olderShutdown = automatic && b == .isletChromium && incoming == original && item.revision < 5
+                && Profile.supportsShutdownQoS(b.binary)
+            let allowed = incoming >= original && !olderPrivacy && !olderDevice && !olderGPU && !olderIdentity && !olderShutdown
             // 历史版本只能由用户手动切换，旧清单重放不得触发自动降级。
             if !allowed || state.installed.contains(where:{ $0.newer(than:item) }) {
                 state.message = "清单版本低于已知版本，已跳过。"

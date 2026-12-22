@@ -56,8 +56,13 @@ with tempfile.TemporaryDirectory(prefix="islet-release-") as temp:
     for item in sorted(Path("docs").iterdir()):
         if item.is_file() and not item.is_symlink() and item.suffix in {".md", ".png"}:
             run("ditto", "--norsrc", item, folder / item)
+    # 明确标识本地验证包，不能让用户把同一个上游版本当成正式更新。
+    label = folder / "IsletChromium.app/Contents/Resources/IsletShutdownBuild"
+    candidate = label.is_file() and label.read_bytes() == b"r4-local-relink"
+    message = ("**本地退出修复验证版**　Chromium 使用 r4 框架和重新链接的入口，未经 Apple 公证。"
+               "请查看[退出修复与验证](docs/Chromium退出修复.md)。\n\n" if candidate else "")
     (folder / "先读我.md").write_text(
-        "# Islet 屿境浏览器\n\n"
+        "# Islet 屿境浏览器\n\n" + message +
         "请保留同级应用及 Gecko-QA 目录，打开 Islet.app。升级前请先停止环境、备份资料库并保留钥匙串。\n\n"
         "[安装与升级](docs/版本与部署.md) · [数据管理](docs/数据管理.md) · [本机接口](docs/本机API.md)"
         " · [竞品对比与开发路线](docs/竞品对比与开发路线.md) · [内核来源](docs/内核来源与更新.md)\n\n"

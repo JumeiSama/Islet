@@ -134,8 +134,9 @@ extension Store {
                     if states[id] == nil { await self.start(p,reportError:false) }
                     if states[id] != "运行中" { batch?.problems[id] = "未能启动，请检查版本、代理及环境目录。" }
                 } else {
-                    await stop(id)
-                    if states[id] != nil { batch?.problems[id] = "仍在关闭中，请稍后复查。" }
+                    if !(await stop(id)) {
+                        batch?.problems[id] = states[id] == nil ? "未正常退出，请核对网站数据。" : "仍在关闭中，请稍后复查。"
+                    }
                 }
             } else { batch?.problems[id] = "环境已移除或正在维护。" }
             batch?.completed += 1

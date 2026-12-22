@@ -138,33 +138,69 @@ final class CoreProcess {
     }
 
     func stop() async {
-        // 取消测速或关闭预览不能缩短清理等待时间。取消中的 Task.sleep 会立刻抛错，
-        // 因此统一在独立任务中等待子进程确实退出，之后才移除它占用的临时目录。
-        await Task { await stopOwned(process) }.value
+        // 临时目录保存着内核运行时文件。即使调用方已取消，也必须等到它不再使用目录。
+        await stopOwned(process)
         if !process.isRunning { try? FileManager.default.removeItem(at:directory) }
     }
 }
 
+// Chromium 在 macOS 上把 SIGINT 交给 AttemptExit，把 SIGTERM 当作会话结束。
+// 仅给已确认包含调度修复的内核使用常规退出，旧版的会话结束路径仍可快速落盘。
+// 不对 Gecko、Mihomo 或外部浏览器假定 IsletChromium 的版本及信号语义。
+struct StopPolicy {
+    let signal: Int32
+    let grace: Duration
+    let mayForce: Bool
+
+    static let auxiliary = StopPolicy(signal: SIGTERM, grace: .seconds(4), mayForce: true)
+    static let legacyChromium = StopPolicy(signal: SIGTERM, grace: .seconds(16), mayForce: false)
+    static let chromium = StopPolicy(signal: SIGINT, grace: .seconds(32), mayForce: false)
+}
+
+enum StopResult: Equatable {
+    case clean, abnormal(Int32), forced, pending
+}
+
 @MainActor
-func stopOwned(_ process: Process) async {
-    guard process.isRunning else { return }
-    // macOS 上 Process.terminate() 可能给整个进程组发 SIGTERM。若网络服务
-    // 与浏览器主进程一起退出，Cookie 等待写数据可能来不及落盘。这里只通知
-    // 当前会话持有的主进程，让它按浏览器自己的顺序协调各子进程完成写回。
-    let pid = process.processIdentifier
-    guard pid > 0 else { return }
-    _ = kill(pid,SIGTERM)
-    // 跟踪 Process 而不是按名称 killall，避免伤及用户的正常 Chrome、Clash Verge。
-    // 先给 Chrome 留出写回数据的时间，仅超时才终止本应用持有的子进程。
-    for _ in 0..<100 {
-        if !process.isRunning { return }
-        try? await Task.sleep(nanoseconds:40_000_000)
-    }
-    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-    for _ in 0..<40 {
-        if !process.isRunning { return }
-        try? await Task.sleep(nanoseconds:25_000_000)
-    }
+@discardableResult
+func stopOwned(_ process: Process, policy: StopPolicy = .auxiliary) async -> StopResult {
+    // 取消中的 Task.sleep 会立刻抛错。清理独立运行，避免批量停止被取消时把
+    // 数秒写回窗口压成一次空循环。使用单调时钟，系统校时不应缩短关闭预算。
+    await Task { @MainActor in
+        func wait(_ duration: Duration) async {
+            let deadline = ContinuousClock.now + duration
+            while process.isRunning && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        }
+        guard process.isRunning else {
+            // 未成功 run 的辅助进程不能查询 terminationStatus。已启动进程可能正好
+            // 在切换 Task 时退出，仍须验证最终状态，不能把这段竞态当作正常结束。
+            guard process.processIdentifier > 0 else { return .clean }
+            return process.terminationReason == .exit && process.terminationStatus == 0
+                ? .clean : .abnormal(process.terminationStatus)
+        }
+        let pid = process.processIdentifier
+        guard pid > 0 else { return .pending }
+        // 只向持有的主进程发信号。进程组广播会抢先结束网络服务，破坏 Cookie 写回。
+        guard kill(pid, policy.signal) == 0 || errno == ESRCH else { return .pending }
+        await wait(policy.grace)
+        if process.isRunning {
+            // Chromium 自己有退出看门狗，且用户可能正在处理网页的离开确认。
+            // 不在 4 秒时抢先杀掉主进程。保留会话，允许完成确认或稍后再试。
+            guard policy.mayForce, process.processIdentifier == pid else { return .pending }
+            let forced = kill(pid, SIGKILL) == 0
+            await wait(.seconds(1))
+            if process.isRunning { return .pending }
+            if forced { return .forced }
+        }
+        // Gecko 在收到本次请求的 SIGTERM 时通常由该信号结束。Chromium 必须
+        // 主动返回 0，不能把看门狗重新触发的信号或错误码算成写回成功。
+        if policy.mayForce && process.terminationReason == .uncaughtSignal &&
+            process.terminationStatus == policy.signal { return .clean }
+        return process.terminationReason == .exit && process.terminationStatus == 0
+            ? .clean : .abnormal(process.terminationStatus)
+    }.value
 }
 
 @MainActor
@@ -173,6 +209,16 @@ final class Session {
     var core: CoreProcess?
     var stopping = false
     var launching = true
+    var launched = false
+    var isletChromium = false
+    var browserGroup: Int32 = 0
+    var awaitingHelpers = false
+    var helpersRunning: Bool {
+        helpers.contains(where: ISChromiumChildRunning) || ISChromiumGroupBusy(browserGroup)
+    }
+    var helpers = [ISBrowserChild]()
+    var policy = StopPolicy.auxiliary
+    var stopTask: Task<Bool, Never>?
 }
 
 @MainActor
@@ -233,6 +279,8 @@ final class Store: ObservableObject {
     // 编译发布版时不会包含此入口。集成测试无需操作用户的真实钥匙串。
     func useTestKey(_ key: SymmetricKey) { keyCache = key }
     func testBrowserArguments(_ id: UUID) -> [String] { sessions[id]?.browser.arguments ?? [] }
+    func testBrowser(_ id: UUID) -> Process? { sessions[id]?.browser }
+    func testCoreActive(_ id: UUID) -> Bool { sessions[id]?.core?.active == true }
     func simulateCoreExit(_ id: UUID) { sessions[id]?.core?.process.terminate() }
     #endif
     func key() throws -> SymmetricKey {
@@ -400,6 +448,14 @@ final class Store: ObservableObject {
             // 仅在常规启动时排入商店确认页，检测页或单独管理扩展不会消耗任务。
             let reviews = !inspect && addon == nil ? try pendingReviews(profile) : []
             var arguments = plan.arguments
+            s.isletChromium = profile.browser == .isletChromium
+            let orderly = s.isletChromium && Profile.supportsShutdownQoS(chrome)
+            if s.isletChromium && !orderly {
+                // 保持旧版及固定版本可用。只在系统背景队列实测迟滞时，防止
+                // 后台页面收不到关闭通知。探针不能让主线程等待，也不改变系统浏览器。
+                let stalled = await Task.detached { ISChromiumBackgroundStalled() }.value
+                if stalled { arguments.insert("--disable-renderer-backgrounding", at: arguments.count - 1) }
+            }
             let packages = try await managedPackagePaths(profile)
             guard !s.stopping, !closing, s.core?.active != false else { throw Problem("启动已取消。") }
             try ensureUnused(dir)
@@ -420,6 +476,11 @@ final class Store: ObservableObject {
             }
             for (_,link) in reviews { arguments += ["-new-tab",link] }
             s.browser.executableURL = chrome
+            // 在启动时按环境实际解析的程序冻结策略。运行中切换全局版本或锁定
+            // 历史版本时，关闭旧会话不能误用新内核的处理方式。
+            if !profile.browser.isGecko {
+                s.policy = orderly ? .chromium : .legacyChromium
+            }
             #if ISLET_TESTS
             // 测试套件反复启动不同签名的临时浏览器，不应向登录钥匙串请求日常使用的密钥。
             // 此参数必须仅在测试编译条件内添加，发布版保留系统加密和授权。
@@ -437,7 +498,6 @@ final class Store: ObservableObject {
             s.browser.terminationHandler = { [weak self, weak s] _ in
                 Task { @MainActor in
                     guard let self, let s, self.sessions[id] === s, !s.stopping else { return }
-                    if s.browser.terminationStatus != 0 { self.error = "浏览器异常退出，请检查环境设置。" }
                     await self.stop(id)
                 }
             }
@@ -450,6 +510,10 @@ final class Store: ObservableObject {
             }
             guard s.core?.active != false else { throw Problem("代理在启动前退出，已取消。") }
             try s.browser.run()
+            s.launched = true
+            if s.isletChromium, getpgid(s.browser.processIdentifier) == s.browser.processIdentifier {
+                s.browserGroup = s.browser.processIdentifier
+            }
             s.launching = false
             states[id] = "运行中"
             if let region = regions[id] {
@@ -480,26 +544,121 @@ final class Store: ObservableObject {
             await stop(id)
         }
     }
-    func stop(_ id: UUID) async {
-        guard let s = sessions[id] else { return }
-        if s.launching { s.stopping = true; return }
-        if states[id] == "停止中" { return }
-        states[id] = "停止中"
-        s.stopping = true
-        await stopOwned(s.browser)
-        await s.core?.stop()
-        initialNodes[id] = nil
-        regions.removeValue(forKey:id)
-        sessions.removeValue(forKey:id)
-        states.removeValue(forKey:id)
+    private func prepareChromiumStop(_ s: Session) async -> Bool {
+        guard s.isletChromium, s.browser.isRunning else { return true }
+        let pid = s.browser.processIdentifier
+        // Chromium 尚未接管信号时按默认动作直接终止，会绕过正常的资料写回。
+        // 即使长时间未就绪，也只能报告等待，不能在截止时向未就绪的进程发信号。
+        let deadline = ContinuousClock.now + .seconds(10)
+        while s.browser.isRunning && !ISChromiumHandlesStop(pid, s.policy.signal) {
+            guard ContinuousClock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        guard s.browser.isRunning else { return true }
+        var children = [ISBrowserChild](repeating: ISBrowserChild(), count: 512)
+        let count = ISChromiumChildren(pid, &children, Int32(children.count))
+        s.helpers = Array(children.prefix(Int(count)))
+        return true
     }
-    func shutdown() async {
+
+    @discardableResult
+    func stop(_ id: UUID) async -> Bool {
+        guard let s = sessions[id] else { return true }
+        // 单个停止、批量停止、进程回调和退出管理器可以重叠。共用同一项任务，
+        // 确保只发一次信号，所有调用方都能等到浏览器和代理完成清理。
+        if let existing = s.stopTask { return await existing.value }
+        if s.awaitingHelpers && s.helpersRunning { return false }
+        s.stopping = true
+        states[id] = "停止中"
+        let job = Task { @MainActor [self, s] in
+            defer { s.stopTask = nil }
+            // 启动过程中的网络检查可能还持有即将交给会话的代理。start 会在
+            // 每个挂起点后检查 stopping，并在进入失败清理前把 launching 清零。
+            while s.launching { try? await Task.sleep(for: .milliseconds(25)) }
+            let name = library.profiles.first(where: { $0.id == id })?.name ?? "浏览器"
+            let canStop = await prepareChromiumStop(s)
+            let result: StopResult
+            if !s.launched {
+                result = .clean
+            } else if !canStop && s.browser.isRunning {
+                result = .pending
+            } else if s.browser.isRunning {
+                result = await stopOwned(s.browser, policy: s.policy)
+            } else {
+                result = s.browser.terminationReason == .exit && s.browser.terminationStatus == 0
+                    ? .clean : .abnormal(s.browser.terminationStatus)
+            }
+            if s.browser.isRunning {
+                // 停止失败时仍有浏览器在用资料目录和端口。不能提前解绑代理、
+                // 允许备份或释放环境锁。恢复回调，让之后的窗口退出仍能被回收。
+                s.stopping = false
+                states[id] = "运行中"
+                error = canStop ? "「\(name)」仍在运行，请检查浏览器中的离开确认或保存提示后重试。"
+                                : "「\(name)」尚未准备好接收退出请求，已保留环境，请稍后重试。"
+                return false
+            }
+            // 正常退出后还有极短的进程回收窗口。Helper 仍存活时不允许立即重启、
+            // 维护或备份。若等待较长，保留锁并在最后一个 Helper 退出后自动完成。
+            let deadline = ContinuousClock.now + .seconds(4)
+            while s.helpersRunning && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            if s.helpersRunning {
+                states[id] = "等待回收"
+                error = "「\(name)」的辅助进程尚未退出，已保留环境锁和代理。"
+                guard !s.awaitingHelpers else { return false }
+                s.awaitingHelpers = true
+                Task { @MainActor [weak self, weak s] in
+                    while let s, self?.sessions[id] === s {
+                        if !s.helpersRunning {
+                            s.awaitingHelpers = false
+                            await self?.stop(id)
+                            return
+                        }
+                        try? await Task.sleep(for: .milliseconds(500))
+                    }
+                }
+                return false
+            }
+            await s.core?.stop()
+            if s.core?.process.isRunning == true {
+                s.stopping = false
+                states[id] = "等待回收"
+                error = "「\(name)」的代理仍在退出，已保留环境锁。"
+                return false
+            }
+            initialNodes[id] = nil
+            regions.removeValue(forKey:id)
+            sessions.removeValue(forKey:id)
+            states.removeValue(forKey:id)
+            if result != .clean {
+                error = "「\(name)」未正常退出，最近的 Cookie 或网站数据可能未保存。请重开环境核对。"
+                return false
+            }
+            return true
+        }
+        s.stopTask = job
+        return await job.value
+    }
+
+    @discardableResult
+    func shutdown() async -> Bool {
         closing = true
-        localService.stop()
         batch?.cancelled = true
         cancelKernelTest()
-        for id in Array(sessions.keys) { Task { await self.stop(id) } }
-        while importingArchive || !sessions.isEmpty || pendingRegionPreviews > 0 || !maintenance.isEmpty || checking != nil || testing != nil { try? await Task.sleep(nanoseconds:50_000_000) }
+        // 各环境独立、并行等待。若网页尚未允许退出，取消本次管理器退出，
+        // 继续保护该会话。此时不能在 sessions 非空时无限循环或谎报清理完成。
+        let stops = sessions.keys.map { id in Task { await self.stop(id) } }
+        var success = true
+        for job in stops where !(await job.value) { success = false }
+        guard success, sessions.isEmpty else { closing = false; return false }
+        localService.stop()
+        await Task { @MainActor in
+            while importingArchive || pendingRegionPreviews > 0 || !maintenance.isEmpty || checking != nil || testing != nil {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }.value
+        return true
     }
     func focus(_ id: UUID) {
         guard let session = sessions[id], session.browser.isRunning else { return }

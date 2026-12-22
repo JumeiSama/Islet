@@ -140,6 +140,21 @@ func audit() throws -> Data {
                 throw AuditError("Chromium 的构建提交与实际 SCMRevision 不一致。")
             }
             evidence["scmRevision"] = scm
+            // 完整源码构建和本地兼容包共用上游版本与修复能力。单独验证构建
+            // 路径，防止把重链的 r4 误报为已正式发布或已签署的 r5 更新包。
+            let kind = try contents(resources.appendingPathComponent("IsletShutdownBuild"))
+            let library = app.appendingPathComponent(
+                "Contents/Frameworks/IsletChromium Framework.framework/Versions/" + pin.version +
+                "/Libraries/libIsletScheduling.dylib")
+            let local = kind == "r4-local-relink"
+            try check(local || kind == "gn-source", "无法识别 Chromium 退出修复的构建来源。")
+            try check(fm.fileExists(atPath: library.path) == local, "Chromium 构建标记和兼容库不一致。")
+            evidence["shutdownBuild"] = kind
+            if local {
+                try check(channel == nil, "本地 r4 重链验证包没有对应的发布清单。")
+                evidence["baseRevision"] = 4
+                evidence["localCandidate"] = true
+            }
         }
         for (name, value) in pin.markers {
             let marker = resources.appendingPathComponent(name)
@@ -148,7 +163,9 @@ func audit() throws -> Data {
         }
         if !qa {
             evidence["markers"] = pin.markers
-            evidence["expectedRevision"] = pin.revision
+            if evidence["localCandidate"] as? Bool != true {
+                evidence["expectedRevision"] = pin.revision
+            }
         }
         if let channel, !qa {
             guard let release = releases.first(where: { $0.browser == browser }),

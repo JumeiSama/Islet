@@ -23,7 +23,10 @@ required = ['出口范围匹配启动', '翻页控制区的滚轮方向', '新�
 # 旧版日志不能覆盖 0.10 新增的数据工具与代理组。关键集成检查必须来自完整回归。
 required += ['C++17 双引擎 Cookie 元数据', '默认书签继承', '备份和恢复取消清理', '多环境加密备份',
              '恢复前只读清单预览', '代理组轮换', 'API 分段请求', '内核来源、能力标记', '已安装内核兼容性报告']
+required += ['取消后仍等待超过四秒的写回']
 if 'Dual' in archive.name:
+    required += ['真实主进程暂停 4.3 秒', '三环境同源隔离', '管理器重开后 HTTP 实收持久及 HttpOnly Cookie',
+                 'Chromium 冷启动期间请求停止', '浏览器侧退出触发会话']
     required += ['经管理器启动 IsletChromium', '恢复后重新确认', '双内核临时目录一起加密导出']
     required += ['Chromium 临时启动与日常钥匙串隔离','WebGPU catalog 180','WebGPU 型号目录','双内核 GPU 型号编码','Chromium 管理器启动后 GPU 型号在 WebGL 与 WebGPU 一致','键鼠面板的跨屏坐标','双内核出口定位','双内核日常浏览参数','IsletChromium 环境版本锁定', 'IsletChromium 离线检测 17 项一致']
 missing = [key for key in required if not any(key in line for line in passed)]
@@ -73,10 +76,14 @@ def regular(app, profile, block):
             if browser.poll() is None:
                 browser.terminate()
                 try:
-                    browser.wait(timeout=10)
+                    status = browser.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     browser.kill()
                     browser.wait()
+                    raise
+                assert status in (0, -15), status
+            else:
+                raise RuntimeError('Gecko 提前退出')
         if http.received != ('100' if block else '110'):
             raise RuntimeError('常规 Gecko 页面返回值异常 '+str(http.received))
         return {'blockOffline':block,'realtime':True,'offline':not block,'deviceMemory':False}
@@ -96,6 +103,7 @@ with tempfile.TemporaryDirectory(prefix='islet-package-') as temp:
     for page in ('版本与部署.md','竞品对比与开发路线.md','数据管理.md','内核来源与更新.md','本机API.md'):
         assert (root/'docs'/page).read_bytes() == (project/'docs'/page).read_bytes()
     assert (root/'先读我.md').is_file()
+    result['externalBrowserWarnings'] = [line for line in tests if line.startswith('WARN: 外部 ')]
     result['managerTestsPassed'] = len(passed)
     # 直接检查解压后的 Mach-O，防止错误地把高版本编译机生成的旧应用装入发行包。
     # 同时检查声明和实际目标，使验收报告能反映用户拿到的管理器最低系统要求。
@@ -146,6 +154,16 @@ with tempfile.TemporaryDirectory(prefix='islet-package-') as temp:
     result['qa'] = json.loads(qa)
     assert result['qa']['passed']
     if dual:
+        # 每次都用本次解压出来的内核。要求每一组同时具备写入和重开的真实 HTTP 回执，
+        # 避免临时目录中已有的 Cookie、旧测试日志或缺少用例掩盖错误。
+        checks = subprocess.check_output([sys.executable, '-B', project/'Tests/chromium_shutdown.py',
+                                          root/'IsletChromium.app'], text=True, timeout=900)
+        rows = [json.loads(line) for line in checks.splitlines()]
+        modes = {'cli', 'managed', 'window', 'session', 'navigation'}
+        assert len(rows) == len(modes)*2 and all(row['passed'] for row in rows)
+        assert {(row['mode'], row['phase']) for row in rows} == {(m, p) for m in modes for p in ['write','read']}
+        result['chromiumShutdown'] = rows
+        print('PASS: Chromium 写入、真实重开、连续导航、Cookie 及进程回收', flush=True)
         result['regionPermission'] = subprocess.check_output(
             [sys.executable,'-B',project/'Tests/region_browsing.py',root/'IsletChromium.app',root/'IsletGecko.app'],
             text=True,timeout=180).splitlines()

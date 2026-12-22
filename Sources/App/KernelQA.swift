@@ -138,7 +138,7 @@ enum KernelQA {
             result = .success(try await receive(process,fd:fdOut,token:token,settings:settings))
         } catch { result = .failure(error) }
         // 取消任务后也需要先等待 QA 子进程退出，避免遗留进程或在读写期间删除目录。
-        await Task { @MainActor in await stopOwned(process) }.value
+        await stopOwned(process)
         return try result.get()
     }
 

@@ -171,6 +171,9 @@ extension Profile {
     static func supportsGPUIdentity(_ binary:URL?) -> Bool {
         supports("IsletGPUIdentity", in:binary)
     }
+    static func supportsShutdownQoS(_ binary: URL?) -> Bool {
+        supports("IsletShutdownQoS", in:binary)
+    }
     var webGPUBlocked: Bool {
         (browser.isGecko ? firefoxPrivacy.blockGPU : fingerprint.blockWebGPU) == true
     }

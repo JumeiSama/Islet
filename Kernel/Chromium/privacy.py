@@ -7,6 +7,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from exit_checks import clean_exit
+
 app = Path(sys.argv[1]).resolve()
 exe = app / 'Contents/MacOS/IsletChromium'
 assert (app / 'Contents/Resources/IsletPrivacyRevision').read_bytes() == b'2'
@@ -81,13 +83,7 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(('127.0.0.1',0),
             if not server.done.wait(30):
                 raise RuntimeError('浏览器未提交回执')
         finally:
-            if child.poll() is None:
-                child.terminate()
-                try:
-                    child.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    child.kill()
-                    child.wait()
+            clean_exit(child, app)
         result = server.result
         print('hardware',hardware,'geo',geo,result,server.headers_seen,flush=True)
         assert result[0] == ('denied' if geo else 'prompt')

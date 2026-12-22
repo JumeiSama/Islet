@@ -150,7 +150,7 @@ extension Tests {
                         throw Problem("\(p.name) 未返回预期网页存储回执 \(mode)，收到空站点 \(blank)，\(manager.workspaceStatus(p.id))")
                     }
                     try await Task.sleep(nanoseconds: p.browser.isGecko ? 6_000_000_000 : 900_000_000)
-                    await manager.stop(p.id)
+                    try check(await manager.stop(p.id), manager.error ?? "迁移测试未正常关闭")
                     if p.browser.isGecko {
                         let file = manager.storage.browserData(p.id).appendingPathComponent(
                             "storage/default/http+++islet.invalid/ls/data.sqlite")

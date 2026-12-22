@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if store.closing { return .terminateLater }
         if store.states.isEmpty {
             // 即使只有临时检测在执行，也要等待它关闭内核，防止留下孤立进程。
-            Task { await store.shutdown(); sender.reply(toApplicationShouldTerminate:true) }
+            Task { sender.reply(toApplicationShouldTerminate: await store.shutdown()) }
             return .terminateLater
         }
         let dialog = NSAlert()
@@ -104,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dialog.addButton(withTitle:"退出并停止")
         dialog.addButton(withTitle:"取消")
         guard dialog.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
-        Task { await store.shutdown(); sender.reply(toApplicationShouldTerminate:true) }
+        Task { sender.reply(toApplicationShouldTerminate: await store.shutdown()) }
         return .terminateLater
     }
 }

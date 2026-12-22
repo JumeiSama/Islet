@@ -2,6 +2,7 @@
 import threading
 import sys
 from pathlib import Path
+from chromium_shutdown import serve_data
 from urllib.parse import urlsplit,unquote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -21,6 +22,15 @@ class Marker(BaseHTTPRequestHandler):
 
     def do_GET(self):
         route = urlsplit(self.path)
+        if route.path.startswith("/shutdown/"):
+            def record(token, phase, checks):
+                # token 和 phase 均通过 serve_data 的固定格式校验。原子发布避免
+                # 管理器在文件创建但回执尚未完全写入的瞬间读到空内容。
+                target = Path(sys.argv[1] + "." + token + "." + phase)
+                pending = target.with_suffix(".pending")
+                pending.write_text("ok" if all(checks.values()) else "failed")
+                pending.replace(target)
+            return serve_data(self, route.path, record)
         if route.path == "/region":
             if self.server.label == "B":
                 return self.send_error(503)

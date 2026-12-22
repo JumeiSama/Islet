@@ -15,10 +15,11 @@
   "IsletChromium": {
     "version": "162.0.8228.0",
     "bundleID": "local.islet.chromium",
-    "revision": 4,
+    "revision": 5,
     "sourceStamp": "9f4260e1b9001cba8c27c9cc0a382a37884d1e24",
     "sourceURL": "https://chromium.googlesource.com/chromium/src/+/9f4260e1b9001cba8c27c9cc0a382a37884d1e24",
     "markers": {
+      "IsletShutdownQoS": "1",
       "IsletPrivacyRevision": "2",
       "IsletVirtualDevice": "1",
       "IsletGPUModel": "1",

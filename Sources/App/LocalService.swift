@@ -221,8 +221,14 @@ import CryptoKit
         }
         busy = true
         defer { busy = false }
-        if path[3] == "start" { await store.start(p,reportError:false) } else { await store.stop(id) }
-        let ok = path[3] == "start" ? store.states[id] == "运行中" : store.states[id] == nil
+        let ok: Bool
+        if path[3] == "start" {
+            await store.start(p,reportError:false)
+            ok = store.states[id] == "运行中"
+        } else {
+            // 崩溃后目录已释放不代表数据成功保存，调用端必须收到非成功状态。
+            ok = await store.stop(id)
+        }
         return reply(ok ? 200 : 409,["state":store.states[id] ?? "未启动"])
     }
 }
