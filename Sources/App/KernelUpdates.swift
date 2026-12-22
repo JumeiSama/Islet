@@ -231,7 +231,20 @@ extension Store {
             guard let original = ReleaseNumber(current), let incoming = ReleaseNumber(item.version) else {
                 throw Problem("无法确认当前版本，未应用更新。")
             }
-            let allowed = incoming >= original
+            // 0.9.1 随包 Chromium 与公开 r1 的上游版本相同。自动检查不能把新版
+            // 的定位和请求头保护换回旧实现。手动回退仍可用，启动时再按环境核对能力。
+            let olderPrivacy = automatic && b == .isletChromium && incoming == original && item.revision < 2
+                && Fingerprint.hasPrivacyRevision2(b.binary)
+            let olderDevice = automatic && incoming == original && item.revision < 2
+                && Profile.supportsVirtualDevice(b.binary)
+            // r3 新增 WebGPU 型号联动。旧签名清单仍有效，自动更新不能据此
+            // 把随包的 r3 换成 r2，用户主动回退仍走原有的版本选择逻辑。
+            let olderGPU = automatic && incoming == original && item.revision < 3
+                && Profile.supportsGPUModel(b.binary)
+            // r4 与 r3 的上游版本号相同，型号和厂商联动需要单独校验。
+            let olderIdentity = automatic && incoming == original && item.revision < 4
+                && Profile.supportsGPUIdentity(b.binary)
+            let allowed = incoming >= original && !olderPrivacy && !olderDevice && !olderGPU && !olderIdentity
             // 历史版本只能由用户手动切换，旧清单重放不得触发自动降级。
             if !allowed || state.installed.contains(where:{ $0.newer(than:item) }) {
                 state.message = "清单版本低于已知版本，已跳过。"

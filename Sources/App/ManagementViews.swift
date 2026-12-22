@@ -1,4 +1,5 @@
 import SwiftUI
+import ApplicationServices
 
 struct BatchEditor: View {
     @ObservedObject var store:Store
@@ -138,6 +139,9 @@ struct BatchEditor: View {
                 Toggle("设置代理",isOn:$changeProxy)
                 Picker("网络出口",selection:$proxy) {
                     Text("系统网络（同时关闭自动地区匹配）").tag(nil as UUID?)
+                    ForEach(store.library.groups) { item in
+                        Text("代理组 · \(item.name) · \(item.members.count) 个节点").tag(Optional(item.id))
+                    }
                     ForEach(store.library.nodes) { node in
                         Text("\(node.name) · \(node.server):\(String(node.port))").tag(Optional(node.id))
                     }
@@ -307,6 +311,28 @@ struct WindowPanel: View {
     @State private var targets = Set<UUID>()
     @State private var status = ""
     @State private var follow = false
+    @State private var paging: Task<Void,Never>?
+    @State private var reading = false
+    @State private var message = ""
+    private func endReading() {
+        reading = false
+        message = ""
+        if status.hasPrefix("源窗口和所选目标") || status.hasPrefix("已向") { status = "" }
+        paging?.cancel()
+    }
+    private func turn(_ direction:ReadingPage) { send(.page(direction)) }
+    private func send(_ input:WindowInput) {
+        guard reading, paging == nil else { return }
+        paging = Task { @MainActor in
+            defer { paging = nil }
+            do {
+                let count = try await input.send(source:source,targets:targets,store:store)
+                status = "已向 \(count) 个窗口投递操作，请核对页面结果。"
+                if case .text = input { message = "" }
+            } catch is CancellationError { }
+            catch { status = error.localizedDescription; reading = false }
+        }
+    }
     private var running:[Profile] { store.library.profiles.filter { store.states[$0.id] == "运行中" } }
     private func apply() {
         guard let source else { follow = false; return }
@@ -321,16 +347,67 @@ struct WindowPanel: View {
             Picker("源窗口",selection:$source) {
                 Text("选择运行中的环境").tag(nil as UUID?)
                 ForEach(running) { Text($0.name).tag(Optional($0.id)) }
-            }.disabled(follow).onChange(of:source) { _,_ in targets.removeAll(); status = "" }
-            Text("目标窗口").bold()
+            }.disabled(follow || reading).onChange(of:source) { _,_ in targets.removeAll(); status = "" }
+            HStack {
+                Text("目标窗口").bold()
+                Spacer()
+                if !AXIsProcessTrusted() {
+                    Button("打开辅助功能设置") {
+                        if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }.buttonStyle(.link)
+                }
+            }
             List(running.filter { $0.id != source },selection:$targets) { p in
                 Text(p.name).tag(p.id)
-            }.disabled(follow)
+            }.disabled(follow || reading)
             HStack {
-                Button("同步一次") { apply() }.buttonStyle(ActionStyle()).disabled(follow)
+                Toggle("键鼠同步",isOn:$reading).workspaceSwitch()
+                    .disabled(!reading && (follow || source == nil || targets.isEmpty))
+                    .onChange(of:reading) { _, active in
+                        if !active { endReading(); return }
+                        status = "源窗口和所选目标会一起操作。请对齐页面，不要发送密码或验证码。"
+                    }
+                if reading {
+                    Button("上一页") { turn(.previous) }.keyboardShortcut(.pageUp,modifiers:[])
+                    Button("下一页") { turn(.next) }.keyboardShortcut(.pageDown,modifiers:[])
+                    Label("在此滚动翻页",systemImage:"computermouse")
+                        .frame(maxWidth:.infinity).padding(.vertical,10)
+                        .background(Color.sea.opacity(0.12),in:RoundedRectangle(cornerRadius:9))
+                        .overlay(ReadingWheel(onTurn:turn))
+                }
+            }
+            if reading {
+                HStack(spacing:12) {
+                    GeometryReader { geo in
+                        ZStack {
+                            RoundedRectangle(cornerRadius:9).fill(Color.sea.opacity(0.1))
+                            Label("按窗口比例点击",systemImage:"cursorarrow.click")
+                        }.contentShape(Rectangle())
+                            .onTapGesture { point in
+                                send(.click(CGPoint(x:point.x / geo.size.width,y:point.y / geo.size.height)))
+                            }
+                    }.frame(width:190,height:92)
+                    VStack(alignment:.leading,spacing:8) {
+                        HStack {
+                            ForEach(WindowInput.Arrow.allCases,id:\.rawValue) { arrow in
+                                Button { send(.arrow(arrow)) } label: { Image(systemName:"arrow." + arrow.rawValue) }
+                            }
+                            Text("只处理本面板的输入").font(.caption)
+                        }
+                        HStack {
+                            TextField("单行短文本",text:$message)
+                            Button("发送到所选窗口") { send(.text(message)) }.disabled(message.isEmpty)
+                        }
+                    }
+                }.disabled(paging != nil)
+            }
+            HStack {
+                Button("同步一次尺寸") { apply() }.buttonStyle(ActionStyle()).disabled(follow)
                 Toggle("持续跟随尺寸",isOn:$follow).workspaceSwitch()
-            }.disabled(source == nil || targets.isEmpty)
-            Text(status.isEmpty ? "至少启动两个环境。按住 ⌘ 选择多个目标。调整尺寸需要辅助功能权限，离开此页即停止跟随。" : status)
+            }.disabled(reading || source == nil || targets.isEmpty)
+            Text(status.isEmpty ? "至少启动两个环境。按住 ⌘ 选择多个目标。同步需要辅助功能权限。启用键鼠同步后可在面板中点击、翻页或发送文本。" : status)
                 .foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
         }.padding(20).board()
         .task(id:follow) {
@@ -340,8 +417,29 @@ struct WindowPanel: View {
             }
         }.onChange(of:running.map(\.id)) { _,ids in
             if let id = source, !ids.contains(id) { follow = false; source = nil }
+            if !targets.isSubset(of:ids) || source == nil { endReading() }
             targets.formIntersection(ids)
             if targets.isEmpty { follow = false }
-        }.onDisappear { follow = false }
+        }.onReceive(NotificationCenter.default.publisher(for:NSApplication.didResignActiveNotification)) { _ in
+            endReading()
+        }.onDisappear { follow = false; endReading() }
     }
+}
+
+// 鼠标滚轮仅在这块可见区域生效。键盘使用 SwiftUI 的页面快捷键，不安装全局事件监听。
+private struct ReadingWheel: NSViewRepresentable {
+    var onTurn: (ReadingPage) -> Void
+    final class Surface: NSView {
+        var wheel = ReadingPage.Wheel()
+        var onTurn: ((ReadingPage) -> Void)?
+        override func scrollWheel(with event:NSEvent) {
+            guard window?.isKeyWindow == true, event.momentumPhase.isEmpty,
+                  event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty else { return }
+            if let page = wheel.turn(Double(event.scrollingDeltaY),precise:event.hasPreciseScrollingDeltas,time:event.timestamp) {
+                onTurn?(page)
+            }
+        }
+    }
+    func makeNSView(context:Context) -> Surface { Surface() }
+    func updateNSView(_ view:Surface,context:Context) { view.onTurn = onTurn }
 }

@@ -303,16 +303,44 @@ enum IsletCore {
         return (result.nodes,result.issues)
     }
 
-    static func configuration(for node:Data, port:Int32) throws -> Data {
+    // 恢复包也走与订阅完全相同的字段白名单，不能直接信任解密成功的任意 JSON。
+    static func validatedCandidate(_ raw:Data) throws -> Candidate {
+        try Candidate(validate(JSONSerialization.jsonObject(with:raw)))
+    }
+
+    static func configuration(for node:Data, port:Int32, alternatives:[Data] = []) throws -> Data {
         guard (1...65535).contains(port) else { throw Problem("无效的监听端口") }
         var outbound = try validate(JSONSerialization.jsonObject(with:node))
         // 使用固定名称，避免 DIRECT、逗号等节点名改变规则语义。地址只绑定到回环。
         outbound["name"] = "islet-out"
-        let config: Mapping = [
+        var config: Mapping = [
             "mixed-port":Int(port), "bind-address":"127.0.0.1", "allow-lan":false,
             "mode":"rule", "log-level":"silent", "tun":["enable":false], "dns":["enable":false],
             "proxies":[outbound], "rules":["MATCH,islet-out"]
         ]
+        if !alternatives.isEmpty {
+            // 只接受由管理器选定并重新校验的成员，不继承订阅中的规则、控制接口或直连出口。
+            guard alternatives.count <= 15 else { throw Problem("代理组成员过多。") }
+            var proxies = [outbound], names = ["islet-out"]
+            for (index,data) in alternatives.enumerated() {
+                var item = try validate(JSONSerialization.jsonObject(with:data))
+                let name = "islet-alt-\(index)"
+                item["name"] = name
+                names.append(name)
+                proxies.append(item)
+            }
+            #if ISLET_TESTS
+            let interval = 2
+            #else
+            let interval = 120
+            #endif
+            let group: Mapping = ["name":"islet-group","type":"fallback","proxies":names,
+                                  "url":ProxyCheck.target,"interval":interval,"lazy":false,
+                                  "timeout":6000,"expected-status":"204"]
+            config["proxy-groups"] = [group]
+            config["proxies"] = proxies
+            config["rules"] = ["MATCH,islet-group"]
+        }
         // JSON 是 YAML 的可用子集，但 Mihomo 的解析器不接受 JSON 的斜杠转义。
         // 禁用该转义才能正确处理 WebSocket 路径、Base64 密码以及含 URL 的参数。
         return try JSONSerialization.data(withJSONObject:config,options:[.sortedKeys,.withoutEscapingSlashes])

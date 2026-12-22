@@ -34,6 +34,27 @@ struct Render {
         for (i,key) in [105,47,168,98,177,30,242].enumerated() {
             library.profiles[i].id = UUID(uuidString:String(format:"%02X",key)+"000000-0000-4000-8000-000000000000")!
         }
+        // 仅使用保留域名与合成统计。组、书签、健康记录和 ZIP 共享同一组环境 UUID，
+        // 以便从工作区切换到维护面板时仍能辨认同一个对象。
+        let pool = ProxyGroup(name:"亚太工作组",members:[sample.nodes[0].id,sample.nodes[1].id],policy:.sticky,live:true,last:sample.nodes[0].id)
+        library.proxyGroups = [pool]
+        library.profiles[4].proxy = pool.id
+        library.profiles[1].tags = ["法语"]
+        library.profiles[1].openLinks = true
+        library.profiles[6].browser = .isletChromium
+        library.profiles[6].openLinks = true
+        library.defaultLinks = [
+            DefaultLink(title:"设计规范",url:"https://design.example/guide"),
+            DefaultLink(title:"项目日历",url:"https://team.example/calendar"),
+            DefaultLink(title:"发布清单",url:"https://docs.example/releases")
+        ]
+        library.linksForNew = true
+        library.proxyTools = ProxyToolsConfig(history:Dictionary(uniqueKeysWithValues:sample.nodes.enumerated().map { i,node in
+            (node.id,[ProxySample(date:Date(timeIntervalSince1970:1797907200),milliseconds:[45,64,192,128][i])])
+        }))
+        let archive = AddonArchive(id:UUID(),name:"页面标注",snapshot:AddonSnapshot(version:"2.1",permissions:["必需 · storage","脚本站点 · https://docs.example/*"]),digest:String(repeating:"e3f129a2",count:8),date:Date(),selected:true)
+        library.addonTools = AddonToolsConfig(archives:[archive])
+        library.packages = [LocalPackage(owner:library.profiles[6].id,archive:archive.id,group:archive.group,enabled:false)]
         library.templates = [try EnvironmentTemplate("设计工作区",source:library.profiles[0]),
                              try EnvironmentTemplate("本地化测试",source:library.profiles[1])]
         library.addonBookmarks = [AddonBookmark(label:"测试扩展",code:String(repeating:"a",count:32),gecko:false)]
@@ -66,7 +87,25 @@ struct Render {
         for (mode,suffix) in [(NSAppearance.Name.darkAqua,"-dark"),(.aqua,"")] {
             app.appearance = NSAppearance(named:mode)
             let size = NSSize(width:1120,height:710)
+            for b in KernelFeed.browsers {
+                let view = KernelOriginSummary(browser:b,binary:store.binaryFor(b)).background(Color.surface)
+                let naturalSize = NSHostingView(rootView:view).fittingSize
+                try record(view,naturalSize,".build/source-\(b.rawValue)\(suffix).png")
+            }
             try record(RootView(store:store),size,".build/home\(suffix).png")
+            try record(RootView(store:store,page:.data),size,".build/data\(suffix).png")
+            let selection = Set([library.profiles[1].id,library.profiles[5].id])
+            for (tool,w,h) in [(WorkspacePanel.backup,700,530),(.cookies,720,530),(.links,730,520),(.groups,760,560),(.packages,740,580)] {
+                let result = tool.panel(store,selection:selection).background(Color.surface)
+                try record(result,NSSize(width:w,height:h),".build/tool-\(tool.rawValue)\(suffix).png")
+            }
+            // 与工作区使用同一批合成环境，分别覆盖重名、固定版本与清单中的扩展提示。
+            var examples = [1, 4, 5, 6].map { library.profiles[$0] }
+            examples[3].kernelPin = String(repeating:"a",count:64)
+            let review = RestorePreview(items: RestorePreview.plan(examples, alongside: [examples[0].name]),
+                nodes: 4, groups: 1, packages: 1, bytes: 845_000_000, available: 86_000_000_000, recordID: Data())
+            try record(EnvironmentBackupPanel(store:store,sample:review).background(Color.surface),
+                       NSSize(width:700,height:530),".build/restore-review\(suffix).png")
             try record(RootView(store:store,page:.templates),size,".build/templates\(suffix).png")
             try record(RootView(store:store,page:.engines),size,".build/engines\(suffix).png")
             try record(DeploymentForm(store:store,rows:samples).frame(maxHeight:.infinity).background(Color.surface),NSSize(width:590,height:510),".build/deployment\(suffix).png")
@@ -79,6 +118,9 @@ struct Render {
                        NSSize(width:610,height:630),".build/network\(suffix).png")
             try record(RootView(store:store),NSSize(width:1000,height:620),".build/compact\(suffix).png")
         }
+        store.maintenance.insert(library.profiles[5].id)
+        try record(RootView(store:store),NSSize(width:1000,height:620),".build/busy.png")
+        store.maintenance.removeAll()
         // 给预览单独的偏好域，保证网站截图不会读取或更新使用者保存的主题。
         let suite = "Islet.Render." + UUID().uuidString
         let defaults = UserDefaults(suiteName:suite)!
@@ -109,7 +151,15 @@ struct Render {
         }
         sampleProfile.browser = .isletChromium
         try record(EditProfile(store:store,profile:sampleProfile,section:2), NSSize(width:610,height:630),".build/blink.png")
+        sampleProfile.browsingDevice = KernelSettings(memory:"8")
+        sampleProfile.fingerprint.blockDeviceMemory = true
+        try record(EditProfile(store:store,profile:sampleProfile,section:1),NSSize(width:610,height:630),".build/incompatible.png")
+        sampleProfile.fingerprint.blockDeviceMemory = false
         sampleProfile.browser = .isletGecko
+        sampleProfile.browsingDevice = KernelSettings(gpu:"NVIDIA GeForce RTX 4090",memory:"12.5",noise:.low)
+        try record(EditProfile(store:store,profile:sampleProfile,section:1),
+                   NSSize(width:610,height:630),".build/device.png")
+        sampleProfile.browsingDevice = KernelSettings()
         sampleProfile.kernelSettings = KernelSettings(gpu:"Apple M2 Pro",memory:"16",noise:.medium)
         try record(EditProfile(store:store,profile:sampleProfile,section:5),
                    NSSize(width:610,height:630),".build/kernel.png")

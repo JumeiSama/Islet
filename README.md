@@ -1,24 +1,29 @@
 # Islet 屿境浏览器 · Mac 指纹浏览器
 
-Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为工作、个人和测试账号分别创建浏览器环境，独立保存 Cookie、历史记录与网站偏好，按环境选择 Chromium 或 Gecko 内核、调整隐私设置并绑定代理。
+Islet 在一台 Mac 上为不同账号和项目建立独立浏览环境，分别保存 Cookie、历史记录和书签。每个环境可以选择浏览器内核、绑定代理，也可以在本机检测浏览器指纹。
 
-**Islet is a fingerprint browser and browser profile manager for macOS.** Each profile has its own local browser data, privacy settings and optional proxy. Compare browser fingerprint settings with values reported by the built-in local test page.
+**Islet is a fingerprint browser and browser profile manager for macOS.** Each profile has its own local browser data, privacy settings and optional proxy.
 
-[官网与下载](https://jumeisama.github.io/Islet/) · [浏览器指纹检测](https://jumeisama.github.io/Islet/browser-fingerprint/) · [多账号管理与 Cookie 隔离](https://jumeisama.github.io/Islet/browser-profiles/) · [独立代理与 Clash 订阅](https://jumeisama.github.io/Islet/browser-proxy/)
+[官网](https://jumeisama.github.io/Islet/) · [浏览器指纹检测](https://jumeisama.github.io/Islet/browser-fingerprint/) · [多账号与 Cookie 隔离](https://jumeisama.github.io/Islet/browser-profiles/) · [独立代理与 Clash 订阅](https://jumeisama.github.io/Islet/browser-proxy/)
 
-## 下载 macOS 版
+## 下载 Islet 0.10.0
 
-[发行页](https://github.com/JumeiSama/Islet/releases/latest) · [双内核版](https://github.com/JumeiSama/Islet/releases/latest/download/Islet-Dual-macOS-arm64.zip) · [管理器独立包](https://github.com/JumeiSama/Islet/releases/latest/download/Islet-macOS-arm64.zip) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/latest/download/SHA256SUMS.txt) · [全部版本](https://github.com/JumeiSama/Islet/releases)
+**正式版 · 构建 16 · Apple 芯片 Mac · macOS 14 或更高版本**
 
-适用于 **Apple Silicon · macOS 14 或更高版本**。上方链接跟随最新正式版。下载后请对照同一发行页的 SHA-256 校验文件。
+| 安装包 | 适合谁 |
+| --- | --- |
+| [下载双内核版](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-Dual-macOS-arm64.zip) | 首次使用，含 IsletGecko 162.0.1 r4、IsletChromium 162.0.8228.0 r4 与独立 Gecko QA |
+| [仅下载管理器](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-macOS-arm64.zip) | 已安装 Chrome、Chromium、Brave、Edge 或 Firefox 等兼容浏览器 |
 
-默认分支的下文以 0.9.0（构建 11）为例。[0.9.3 的指纹参数与检测说明](https://github.com/JumeiSama/Islet/tree/v0.9.3#readme)随对应版本的源码保存。
+[发行说明](https://github.com/JumeiSama/Islet/releases/tag/v0.10.0) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/SHA256SUMS.txt) · [项目源码](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-source.zip) · [成品测试](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-Dual-macOS-arm64.tests.json) · [最新发行页](https://github.com/JumeiSama/Islet/releases/latest) · [历史版本](https://github.com/JumeiSama/Islet/releases)
 
-双内核版的打包目标包含 IsletGecko 162.0.1、IsletChromium 162.0.8228.0 和独立的 Gecko QA。已有兼容浏览器时可选管理器独立包。两种打包方式均内置 Mihomo，使用本机临时签名（ad hoc），未经 Apple 公证。
+两个安装包均内置 Mihomo，采用本机临时签名（ad hoc），未经 Apple 公证。先核对下载来源与校验和，再解压到不参与云同步的本地新目录。请保留双内核版的完整目录，打开其中的 `Islet.app`。
+
+**从旧版升级**　先停止环境、退出管理器，备份整个 `~/Library/Application Support/Islet/`，并保留原应用与钥匙串。请勿让新旧版本交替写入同一份资料。详见[安装与升级指南](docs/版本与部署.md)。
+
+![Islet 0.10.0 工作区，按环境查看内核、网络出口和运行状态](docs/环境列表.png)
 
 ## 浏览器环境管理
-
-管理器用 Swift、SwiftUI、AppKit 编写，YAML 语法解析依赖 libyaml，少量 C 代码调用 Darwin 套接字和进程接口。管理器不使用 C++。可选的 [IsletGecko 自编译内核](docs/IsletGecko.md) 依赖上游 C++ 和 Rust。每个绑定了代理的浏览器环境都有单独的 Mihomo 进程，未绑定的环境使用系统网络。
 
 [在线预览六套外观](https://jumeisama.github.io/Islet/#workspace) · [品牌图形](Design/Preview/logo.png) · [设计说明](Design/README.md) · [外观对照](Design/Preview/themes.png)
 
@@ -26,7 +31,45 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 
 侧栏可按分组查看环境。点击当前分组后新建环境会自动带入分组。可用 ⌘F 搜索，⌘N 新建环境，⌃⌘S 切换侧栏。勾选已停止的环境后点「修改所选」可直接进入批量修改，当前列表中不可见的环境会从主表选择中移除。
 
-## 0.9.0 更新与使用入口
+## 0.10.0 工作区与数据管理
+
+[安装与升级](docs/版本与部署.md) · [数据管理](docs/数据管理.md) · [本机 API](docs/本机API.md) · [双内核来源与更新](docs/内核来源与更新.md) · [五款产品对比与后续路线](docs/竞品对比与开发路线.md) · [界面复检](Design/界面复检.md)
+
+- **环境备份与恢复**可将多个已停止的环境加密保存为 `.isletenv`，恢复前可预览同名处理、锁定版本、代理组和磁盘容量。恢复时创建新副本，保留已有环境，重新映射代理和扩展分配。浏览器安全存储和网站策略可能要求重新登录。
+- **Cookie 管理**按完整域统计和清除，支持导出当前筛选的统计。无需显示 Cookie 原值。**默认书签**支持共享页、按环境分配、新环境继承、Chromium 书签栏增量合并和 Gecko 手动导入 HTML。
+- **代理组**支持优先级、保持上次成功或启动轮换。启动前逐个检测，无可用出口则阻止启动。可选运行期故障切换，启用地区匹配时固定出口。
+- **本地扩展**可为 IsletChromium 选择 Manifest V3 归档，确认后批量启用、更新、停用、回退或撤销。恢复的本地包默认停用。其他浏览器沿用商店流程。
+- **本机 API**增加受限配置编辑与回收。**兼容性提示**按所选内核判断设置冲突和已知能力。内核名旁的信息按钮显示上游版本和提交。
+
+![恢复前预览环境名称、锁定版本与磁盘容量](docs/恢复清单.png)
+
+## 日常浏览设置
+
+在「基本信息」选择随包 IsletGecko 或 IsletChromium，打开「指纹参数 → 日常浏览 · 虚拟设备」。每个环境单独保存，保存后重启环境。旧版「内核 QA」和「离线演示」的值不会自动启用。若曾关闭相应接口，先到「隐私保护」取消禁用。选择「恢复内核默认值」并重启可撤销设置。
+
+| 设置 | 网页能读到的结果 |
+| --- | --- |
+| GPU 型号 | WebGL 1、2 的渲染器和已启用的调试扩展直接返回所填型号。WebGPU 的 `adapter.info.description` 与 `device.adapterInfo.description` 同步使用该型号。同时匹配 WebGPU 的 `vendor`、`architecture` 和 `device`，不改变物理驱动及运算能力 |
+| 内存容量 | 安全上下文和专用 Worker 的 `navigator.deviceMemory` 返回指定 GiB 数。可填 0.25 至 1024，须能精确换算为整数 MiB。Chromium 的设备内存请求头沿用同一报告值 |
+| 离线音频加噪 | `OfflineAudioContext` 在渲染阶段加入 −72、−54 或 −36 dBFS 白噪声。每次渲染独立生成，读取同一结果不会重复叠加。导出的音频也会包含噪声，实时播放不变 |
+
+**升级已有环境**　请选用 0.9.3 或 0.10.0 随包的常规 r4 内核，也可以使用对应 r4 更新包。已锁定到 r3 的环境仍可在禁用 WebGPU 时自定义 WebGL 型号。允许 WebGPU 后，在「指纹参数 → 日常浏览 · 虚拟设备」输入型号，点「保存并检测」查看实测结果。清空并重启可恢复上游默认值。
+
+**如何填写型号**　目录含 180 个条目，覆盖部分 GeForce GTX / RTX、Radeon RX、Intel Arc 和 Apple M 系列。可输入 `NVIDIA GeForce RTX 4090` 或 `RTX 4090`，匹配结果均为 `nvidia · lovelace · 0x2684`。大小写、空格和连字符不影响查找。请保留 Ti、Super 和 Laptop GPU 等后缀。不要粘贴整段驱动或 ANGLE 描述。
+
+- 50 个条目有多个候选 ID，使用界面标注的固定参考值。Apple M 系列返回 `apple`、`metal-3`，设备 ID 留空。未收录或品牌冲突的型号仅返回所填描述，三个附加字段留空。
+- 匹配范围限于 WebGPU 的标准信息字段。设备特性、限制、物理性能和 WebGL 厂商字段不会随之变化。
+- 正常使用时 IsletChromium 通过 macOS 钥匙串保护本地数据。首次启动或内核签名变更后，系统可能请求授权访问 `IsletChromium Safe Storage`。只在确认启动来源后决定是否授权，不要删除该条目。自动回归测试仅使用隔离的临时钥匙串。
+
+![日常浏览虚拟设备设置](docs/日常浏览.png)
+
+自定义组合可能让浏览器更容易被区分。型号是网页可见文本，也可能出现在进程参数或偏好文件中，请勿输入个人资料。
+
+在「代理地区」勾选「向已获定位授权的网站提供出口 IP 估算位置」。自编译内核按本次启动查询到的 0.1° 网格中心提供位置，报告精度 50 公里，实际误差可能更大。网站仍需获得定位授权。仅勾选显示坐标不会改变网页定位。
+
+在「窗口同步」选择一个源和至少一个目标，开启「键鼠同步」。保持 Islet 在前台，使用面板的点击区、方向键、短文本、翻页按钮或滚轮。点击按整个窗口比例映射，避开上方 96 点和边缘。请先将各窗口尺寸、网页和焦点对齐，每个环境只保留一个标准窗口。切出管理器会停止联动。请勿发送密码或验证码。需要 macOS 辅助功能权限。当前只验证了事件内容、坐标与目标检查，未在两个真实窗口上验收。
+
+## 常用入口
 
 [安装、升级与操作指南](docs/版本与部署.md) · [与 AdsPower 的功能对比及证据范围](docs/AdsPower功能对比.md) · [Windows 移植评估](docs/Windows移植评估.md)
 
@@ -35,16 +78,14 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 | 整理环境 | 「基本信息」填写标签和备注，在主表「筛选」中按浏览器、网络出口或标签缩小范围 | 可按名称、最近启动或启动次数排序，切换可见列和名称下方的内容。旧环境没有的次数不会补算 |
 | 批量改名、改绑与启停 | 勾选环境，点「修改所选」「启动所选」或「停止所选」 | 启停依次执行。「工具 → 最近批量任务」可取消后续任务或重试失败项 |
 | 导入和导出表格 | 「浏览器环境 → 工具 → 表格导入与导出」支持 XLSX、UTF-8 CSV | 先导出模板，按 ID 更新，预览后确认。导出包含所有未移入回收站的环境，首页、备注和代理名是明文 |
-| 恢复误删或改错的设置 | 「工具 → 回收站」恢复原环境。「工具 → 备份、快照与缓存」创建快照、导出加密文件。「工具 → 空间统计与批量清理」按类别清理多个已停止环境的缓存 | 加密文件依赖本机原资料库、原环境、钥匙串和密码。不能用它迁移登录状态或替代整库备份 |
+| 恢复误删或改错的设置 | 「工具 → 回收站」恢复原环境。「工具 → 设置快照与缓存」创建快照、导出 `.isletbackup`。「工具 → 空间统计与批量清理」按类别清理多个已停止环境的缓存 | 设置快照依赖本机原资料库、原环境、钥匙串和密码。要创建独立环境副本，请使用「环境备份与恢复」 |
 | 维护代理 | 「代理池 → 订阅与维护」保存 HTTPS 订阅、预览差异、设置到期提醒或批量测速。「节点与测速 → 记录」列出绑定环境和最近 12 次检测 | 定时检查只记录结果。替换节点要手动确认，源中缺失的节点保留 |
-| 指定内核、检查扩展 | 「基本信息 → 内核版本」按环境选择。「扩展中心 → 版本与权限」核对声明变化或归档 ZIP | 固定版本缺失会阻止启动。切换本地归档不会安装或降级浏览器内的扩展 |
-| 管理多个窗口 | 「窗口同步 → 排列与联动」选择屏幕、排列方式和窗口顺序 | 支持网格、层叠、自定义、停靠、撤销上次排列和悬浮窗。仅操作窗口，不广播键鼠 |
-| 接入本机工具 | 「浏览器环境 → 工具 → 本机 API」按需开启 | 默认关闭。开启后默认只读，另行勾选才可启停已有环境。关闭面板后服务仍可运行 |
-| 核对网页权限和出口地区 | 「代理地区 → 查询一次并对照」或「保存并检测」 | 前者通过代理请求外部地区服务，后者打开本地检测页。出口估算不会写入网页定位，检测结果仅适用于当前页面与内核 |
+| 指定内核、检查扩展 | 「基本信息 → 内核版本」按环境选择。「扩展中心 → 版本与权限」核对声明变化或归档 ZIP | 固定版本缺失会阻止启动。切换归档不会改变部署，需到「本地扩展」确认版本及目标 |
+| 管理多个窗口 | 「窗口同步 → 排列与联动」选择屏幕、排列方式和窗口顺序 | 支持网格、层叠、自定义、停靠、撤销上次排列和悬浮窗。键鼠同步在窗口同步主面板单独开启 |
+| 接入本机工具 | 「浏览器环境 → 工具 → 本机 API」按需开启 | 默认关闭。开启后默认只读，启停和配置编辑单独授权。关闭面板后服务仍可运行 |
+| 核对网页权限和出口地区 | 「代理地区 → 查询一次并对照」或「保存并检测」 | 前者通过代理请求外部地区服务，后者打开本地检测页。出口定位需另外启用，检测结果仅适用于当前页面与内核 |
 
-升级前先停止环境、退出旧管理器并备份完整资料库，保留原钥匙串。文中的界面截图为功能示例，部分来自早期版本。日常浏览、离线演示和专用 QA 测试的作用范围见下文。
-
-![演示环境列表](docs/环境列表.png)
+升级前先停止环境、退出旧管理器并备份完整资料库，保留原钥匙串。界面截图用独立的合成数据生成。日常浏览、离线演示和专用 QA 测试的作用范围见下文。
 
 ## 工作区外观与操作
 
@@ -68,7 +109,7 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 - 在「浏览器环境 → 批量管理」设置前缀、起始编号和数量。每次新建 1 到 100 个空环境，可选择浏览器、分组、首页和尺寸。创建时按去除首尾空白及忽略大小写后的名称检查重复项。
 - 修改时可搜索已停止的环境，按住 ⌘ 多选，或全选当前结果。批量面板会保留隐藏的选择，请核对总数。只写入勾选的分组、首页、尺寸、标签、备注、名称或代理。勾选标签会替换整组标签，改回系统网络会关闭自动地区查询。
 - 「扩展中心」从 Gecko 的用户扩展清单、Chromium 的 Default 扩展目录读取信息。Chromium 目录可能有多个旧版本，本地文件不代表启用状态。商店收藏记录名称、标识与内核类别，标签与权限对比记录另存于本机。选择已停止的环境打开商店或管理页，在浏览器内完成安装、权限确认、停用或移除。商店和扩展兼容性依赖实际内核。
-- 「窗口同步」可将源窗口大小一次或持续同步到其他运行中的环境。仅调整 Islet 启动的浏览器主窗口，离开面板即停止，不转发键鼠或网页操作。需要 macOS 辅助功能权限，未授权时不执行。
+- 「窗口同步」可将源窗口大小一次或持续同步到其他运行中的环境。仅控制 Islet 启动的浏览器主窗口，离开面板即停止，不监听其他应用输入。需要 macOS 辅助功能权限，未授权时不执行。
 
 ![批量新建](docs/批量管理.png)
 ![扩展清单](docs/扩展中心.png)
@@ -87,7 +128,7 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 | AudioContext | 保留实时和离线音频，实时默认采样率可选 44.1 或 48 kHz | 关闭实时和离线音频上下文，音频编辑与部分播放功能可能受影响 |
 | WebGL | 保留渲染并禁用调试渲染器信息扩展 | 禁用 WebGL 和 WebGL 2，可能影响 3D 与地图 |
 | CPU | 浏览器分档，网页报告最多 8 | 网页报告最多 2。也可单选最多 4。不会限制实际 CPU 调度 |
-| 内存 | 检查网页是否无法读取 deviceMemory | 与基础相同。按接口是否可用核对，不提供自定义容量 |
+| 内存 | 检查网页是否无法读取 deviceMemory | IsletGecko 可在「指纹参数」单独指定容量 |
 | WebGPU、定位、媒体设备 | 可分别限制。禁用媒体设备时同时禁用屏幕共享与 WebRTC | 三项均禁用 |
 | 游戏手柄与音频输出选择 | 可分别限制游戏手柄与媒体元素切换扬声器的接口 | 两项均关闭。输出选择开关本身不会静音 |
 | WebRTC 与通知 | 绑定代理时禁用 WebRTC | 禁用 WebRTC 和网页通知 |
@@ -103,7 +144,7 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 如需每次启动时查询，请按以下步骤设置。
 
 1. 在 Chrome、IsletGecko 或 Firefox 环境绑定节点。打开「代理地区」，按需勾选自动时区、自动语言或显示估算坐标。默认全部关闭。
-2. 点击「保存并检测」或启动。Islet 先核实该环境专属的 Mihomo 监听，随后只通过这个端口请求 [ipwho.is 地区服务](https://ipwhois.io/documentation)，默认请求成功状态、国家代码和时区标识。勾选显示坐标后会额外请求经纬度，结果保留两位小数，显示在「网络出口」下方，关闭环境后清除，不写入网页定位或资料库。服务提供方能看到出口公网 IP，Islet 不保存该 IP。
+2. 点击「保存并检测」或启动。Islet 先核实该环境专属的 Mihomo 监听，随后只通过这个端口请求 [ipwho.is 地区服务](https://ipwhois.io/documentation)，默认请求成功状态、国家代码和时区标识。勾选显示坐标后会额外请求经纬度，结果保留两位小数，显示在「网络出口」下方，关闭环境后清除。出口定位需另行勾选。服务提供方能看到出口公网 IP，Islet 不保存该 IP。
 3. 查询以启动时的出口为准，运行中不会自动刷新。语言从国家或地区推断，不能确定个人语言。多语言地区或与语言不符的节点可只开启时区匹配。取消后恢复原来的手动设置。遇到限流、无效响应、缺少节点或超时会取消启动，不使用直连重试。
 
 自动匹配只影响当前启动副本。Firefox 与 Chrome 自己的配置文件、历史或进程参数可能包含语言和时区值。轮换出口的代理在查询后可能换 IP。
@@ -120,7 +161,7 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 
 - **指纹参数**可选首选语言、时区、窗口大小、设备像素比和网页颜色偏好。可单独禁用 WebGL 2，隐私保护中的全局 WebGL 禁用开关优先。User-Agent 留空使用浏览器默认值，支持 512 字节以内的单行可打印 ASCII。自定义值可能出现在本地进程参数、浏览历史和网站请求头中，请勿填写任何凭据。
 - **隐私保护**提供默认、基础保护、全部开启三种组合，也可单独调整。基础保护限制本地字体枚举、CPU 压力监测、蓝牙与 USB 等外设、WebXR 和 WebRTC 非代理 UDP。环境绑定节点时保留 WebRTC 网络限制，选择默认也不会解除这项代理保护。
-- **全部开启**额外限制 Canvas 像素读取、WebGL、网页屏幕捕获、网页通知、投屏与演示、媒体元素输出选择、屏幕取色和系统分享，并拒绝新的权限弹窗。可能影响图片导出、地图、会议和定位功能。「代理地区」与「隐私保护」共用拒绝新弹窗的开关，也会影响相机、麦克风等新请求。已有授权需在浏览器内撤销。限制字体枚举也不影响网页正常使用 CSS 字体。
+- **全部开启**额外限制 Canvas 像素读取、WebGL、网页屏幕捕获、网页通知、投屏与演示、媒体元素输出选择、屏幕取色和系统分享，并拒绝新的权限弹窗。可能影响图片导出、地图、会议和定位功能。普通 Chromium 的「代理地区」与「隐私保护」共用拒绝新弹窗的开关，也会影响相机、麦克风等新请求。已有授权需在浏览器内撤销。限制字体枚举也不影响网页正常使用 CSS 字体。
 
 - **常规 IsletChromium** 还可分别限制调试渲染器信息、设备内存接口和离线音频。专用开关需要对应的自编译内核。关闭接口不会向网站提供指定的显卡型号、内存容量或音频样本。
 
@@ -144,7 +185,7 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 
 ## 每个环境的 Gecko 内核测试
 
-在停止的环境行点击「… → 内核测试」，或在新建、编辑环境时切换到「内核测试」。输入 GPU 型号、内存容量和离线噪声档位。点「运行内核测试」可立即核对实际 API 返回值。点「保存环境」才会将输入写入当前环境。复制环境会复制设置，后续可独立修改。要清空某一环境，点击「恢复默认」后保存。
+在停止的环境行点击「… → 内核测试」，或在新建、编辑环境时切换到「内核 QA」。输入 GPU 型号、内存容量和离线噪声档位。点「运行内核测试」可立即核对实际 API 返回值。点「保存环境」才会将输入写入当前环境。复制环境会复制设置，后续可独立修改。要清空某一环境，点击「恢复默认」后保存。
 
 ![环境内核测试](docs/内核测试.png)
 
@@ -152,7 +193,7 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 
 ## 离线实验
 
-打开「编辑环境 → 离线实验」，填好参数后点「保存并检测」。GPU 型号与内存容量以手动输入的样例显示，不参加实测一致性统计，不改变网站读取的硬件值。GPU 型号最多 80 个字符，内存范围为 0.25 至 1024 GiB，支持两位小数。留空可隐藏对应字段。
+打开「编辑环境 → 离线演示」，填好参数后点「保存并检测」。GPU 型号与内存容量以手动输入的样例显示，不参加实测一致性统计，不改变网站读取的硬件值。GPU 型号最多 80 个字符，内存范围为 0.25 至 1024 GiB，支持两位小数。留空可隐藏对应字段。
 
 白噪声可以关闭或选择 −72、−54、−36 dBFS。检测页用 OfflineAudioContext 同步渲染两路 1 秒、48 kHz 的 440 Hz 测试音，只在其中一路添加白噪声。波形展示前 300 帧，差值单独缩放。噪声均方根和信噪比来自两路完整的渲染结果，重新检测会有轻微波动。实验不播放音频，不接触其他网页的音频数据。禁用 Web Audio 时保留参数并提示未运行。
 
@@ -179,6 +220,7 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 | Profiles/环境 UUID | 独立浏览器目录。移入应用内回收站仍保留原目录，手动移到系统废纸篓后才移出 |
 | Snapshots/环境 UUID | 加密设置快照及每日快照开关 |
 | AddonArchives/ | 本地归档的扩展 ZIP 原包 |
+| ManagedAddons/ | 已授权本地扩展的按环境展开副本，启动时由已核验的归档生成 |
 | Kernels/ | 经内核管理安装的版本 |
 | Runtime/临时 UUID | 每个内核独享的运行目录，正常停止后回收 |
 
@@ -188,7 +230,9 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 
 ## 从源码构建
 
-如需从源码编译可选的浏览器，先按 [IsletGecko 构建说明](docs/IsletGecko.md) 完成内核打包。管理器需要 Apple Silicon Mac、Xcode 开发工具、Swift 编译器和 Python 3。测试还需安装 Google Chrome，若无 Firefox 或 IsletGecko 会跳过对应的集成测试。首次构建会下载并核验 Mihomo 与 libyaml，已有通过 SHA-256 校验的 `.build/deps` 缓存时可离线构建。
+管理器用 Swift、SwiftUI 与 AppKit 编写，使用 libyaml 解析配置，少量 C 代码连接 Darwin 套接字和进程接口。GPU 型号表和基于系统 SQLite 的站点统计使用 **C++17**。自编译内核使用上游 **C++20**，Gecko 还依赖 Rust。每个绑定代理的浏览器环境有独立的 Mihomo 进程，未绑定的环境使用系统网络。
+
+编译内核可参阅 [IsletGecko 构建说明](docs/IsletGecko.md)及 [IsletChromium 构建说明](Kernel/Chromium/README.md)。管理器需要 Apple Silicon Mac、Xcode 开发工具、Swift 编译器和 Python 3。测试还需安装 Google Chrome，若无 Firefox 或 IsletGecko 会跳过对应的集成测试。首次构建会下载并核验 Mihomo 与 libyaml，已有通过 SHA-256 校验的 `.build/deps` 缓存时可离线构建。
 
 ```sh
 ./scripts/build.sh test
@@ -197,10 +241,26 @@ Islet 是一款面向 Apple 芯片 Mac 的本地指纹浏览器。你可以为�
 open dist/Islet.app
 ```
 
-- `test` 在临时目录中运行旧环境迁移、Firefox 严格模式与恢复、模拟代理地区、指纹对照与差异提示、解析、加密、配置生成、Mihomo 校验、Chrome 双路代理、同源存储隔离、代理检测及故障回收测试。另有表格、批量操作、订阅维护、快照、窗口布局和扩展归档等测试项。此处列出脚本用途，不代表本版验收结果。
+- `test` 在临时目录中运行旧环境迁移、Firefox 严格模式与恢复、模拟代理地区、指纹对照与差异提示、解析、加密、配置生成、Mihomo 校验、Chrome 双路代理、同源存储隔离、代理检测及故障回收测试。另有表格、批量操作、订阅维护、快照、窗口布局、代理组、站点维护、本地扩展和跨库恢复测试。`./scripts/build.sh test --data-tools` 可单独运行数据与扩展回归。
 - `render` 使用模拟数据渲染界面到 `.build/`，无需真实节点。
 - 先构建常规内核，再执行 `./Kernel/QA/build.sh` 生成专用测试内核。两者打包后可通过 `python3 scripts/archive.py` 生成带有独立浏览器和源码的 `dist/Islet-Gecko-macOS-arm64.zip`。如已另行构建 IsletChromium，可用 `ISLET_INCLUDE_CHROMIUM=1 python3 scripts/archive.py` 生成 `dist/Islet-Dual-macOS-arm64.zip`。默认管理器构建生成应用及 `dist/Islet-macOS-arm64.zip`。应用仅做本机 ad hoc 签名，未做 Apple 公证。
-- [本机 AdsPower 分析与验证范围](docs/AdsPower分析.md)说明了参考依据与未覆盖的功能。Islet 使用自编译 Gecko 或已安装的浏览器，没有移植 SunBrowser 的专有指纹实现。
+- 为保留旧管理器和压缩包，可对构建和打包两条命令都设置 `ISLET_DIST_DIR=dist/0.10.0`。内核默认从 `dist/` 读取，可另设 `ISLET_KERNEL_DIR`。来源核验方法见[内核来源与更新](docs/内核来源与更新.md)。
+- [本机 AdsPower 分析与验证范围](docs/AdsPower分析.md)说明了参考依据与未覆盖的功能。Islet 使用自编译 Gecko、Chromium 或已安装的浏览器，没有移植 SunBrowser 的专有指纹实现。
+
+## 复核发行包与离线报告
+
+在项目根目录执行。先对当前源码完成一次完整回归，将全部输出保存到下方的测试日志。双内核包、管理器和内置源码必须来自同一次构建。提供 `dist/KernelChannel` 时，会进一步对照签名清单和两个原始内核包。缺少该目录可省略最后一个参数，报告会标明未核对修订号。
+
+```sh
+./scripts/build.sh test > .build/acceptance.log 2>&1
+python3 Tests/verify_package.py dist/0.10.0/Islet-Dual-macOS-arm64.zip .build/acceptance.log dist/KernelChannel
+python3 scripts/comparison.py dist/0.10.0
+node Site/comparison.test.mjs dist/0.10.0
+```
+
+成品检查使用独立临时目录，检查管理器实际部署下限、签名、内核元数据与普通页面行为。Chromium 会分别检查管理器的正常退出流程和命令行 `--dump-dom`。两者均须正常退出。若命令行检查失败，会保留已有检查结果并以非零状态退出，验收 JSON 中的 `passed` 为 `false`。
+
+可交互报告从[功能对比文档](docs/竞品对比与开发路线.md)、应用版本和成品 `kernel-provenance.json` 生成，不重新联网采集资料。依赖更新时先重核原文与日期。报告测试需要在 `Site/` 下执行过 `npm ci`，并安装 Google Chrome。测试核对产品切换、筛选、引用、提交标记、窄屏、无脚本与离线访问。
 
 ## 依赖
 

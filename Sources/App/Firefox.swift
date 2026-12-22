@@ -59,6 +59,9 @@ struct FirefoxPrivacy: Codable, Equatable {
         let language = profile.language.isEmpty
             ? Locale.preferredLanguages.joined(separator:", ")
             : profile.language + ", " + String(profile.language.prefix(while: { $0 != "-" }))
+        // 启动前已校验输入。关闭设置时仍写回零值，覆盖 Gecko 持久化的旧偏好。
+        let device = profile.activeDevice
+        let memory = (try? device.validatedMiB()) ?? 0
         let fp = profile.fingerprint
         let theme = fp.theme == .system ? 2 : (fp.theme == .light ? 1 : 0)
         return [
@@ -71,7 +74,11 @@ struct FirefoxPrivacy: Codable, Equatable {
             "media.cubeb.force_sample_rate":!blockAudio && effectiveRate == .video ? 48000 : 0,
             "dom.maxHardwareConcurrency":cpu.rawValue,
             "webgl.disabled":graphics == .disabled,
-            "webgl.enable-debug-renderer-info":false,
+            "webgl.enable-debug-renderer-info":!device.gpu.isEmpty,
+            "webgl.islet.virtualModel":device.gpu,
+            "dom.islet.memoryEnabled":memory > 0,
+            "dom.islet.memoryMiB":memory,
+            "dom.islet.noiseDBFS":device.noise.rawValue,
             "dom.webnotifications.enabled":!blockNotifications,
             "media.peerconnection.enabled":!rtcDisabled(proxied:port != nil),
             "media.navigator.enabled":!mediaDisabled,

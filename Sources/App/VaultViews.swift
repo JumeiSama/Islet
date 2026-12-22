@@ -20,7 +20,7 @@ struct VaultPanel: View {
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             HStack {
-                Label("备份、快照与缓存",systemImage:"externaldrive.badge.checkmark").font(.title2.bold())
+                Label("设置快照与缓存",systemImage:"externaldrive.badge.checkmark").font(.title2.bold())
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -38,7 +38,7 @@ struct VaultPanel: View {
                         }
                     }.frame(maxWidth:360)
                     Spacer()
-                    LensPicker(label:"功能",value:$tab,items:[(0,"历史快照"),(1,"加密备份"),(2,"缓存清理")])
+                    LensPicker(label:"功能",value:$tab,items:[(0,"历史快照"),(1,"设置备份"),(2,"缓存清理")])
                         .frame(width:300)
                 }.disabled(busy)
                 if let p = store.library.profiles.first(where:{ $0.id == selected }) {

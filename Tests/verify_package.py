@@ -16,12 +16,16 @@ archive = Path(sys.argv[1]).resolve()
 tests = Path(sys.argv[2]).read_text().splitlines()
 # 旧版本也打印双路浏览器测试的结束行。逐项要求本版关键用例成功，避免旧日志被当作新包的验收依据。
 passed = [line for line in tests if line.startswith('PASS: ')]
-required = ['环境目录占用统计', '回收站重开', '批量真实启动与停止', '本机 HTTP 接口',
+required = ['出口范围匹配启动', '翻页控制区的滚轮方向', '新版 Chromium 定位', '环境目录占用统计', '回收站重开', '批量真实启动与停止', '本机 HTTP 接口',
             '测速记录持久化', '订阅加密与定时检查', '本机加密快照', '窗口坐标转换',
             'Excel / CSV 往返', 'ZIP 双格式', 'IsletGecko 环境版本锁定',
             '出口地区单次预览', '调用任务取消后等待临时代理退出', 'IsletGecko 定位、手柄', '独立监听、双路 Chrome']
+# 旧版日志不能覆盖 0.10 新增的数据工具与代理组。关键集成检查必须来自完整回归。
+required += ['C++17 双引擎 Cookie 元数据', '默认书签继承', '备份和恢复取消清理', '多环境加密备份',
+             '恢复前只读清单预览', '代理组轮换', 'API 分段请求', '内核来源、能力标记', '已安装内核兼容性报告']
 if 'Dual' in archive.name:
-    required += ['IsletChromium 环境版本锁定', 'IsletChromium 离线检测 17 项一致']
+    required += ['经管理器启动 IsletChromium', '恢复后重新确认', '双内核临时目录一起加密导出']
+    required += ['Chromium 临时启动与日常钥匙串隔离','WebGPU catalog 180','WebGPU 型号目录','双内核 GPU 型号编码','Chromium 管理器启动后 GPU 型号在 WebGL 与 WebGPU 一致','键鼠面板的跨屏坐标','双内核出口定位','双内核日常浏览参数','IsletChromium 环境版本锁定', 'IsletChromium 离线检测 17 项一致']
 missing = [key for key in required if not any(key in line for line in passed)]
 if missing or any('FAIL:' in x for x in tests):
     raise SystemExit('缺少成功的管理器回归结果 ' + '、'.join(missing))
@@ -86,13 +90,20 @@ with tempfile.TemporaryDirectory(prefix='islet-package-') as temp:
     for app in apps:
         subprocess.run(['codesign','--verify','--strict','--deep',root/app],check=True)
         result['versions'][app] = plistlib.loads((root/app/'Contents/Info.plist').read_bytes())['CFBundleShortVersionString']
-    assert result['versions']['Islet.app'] == '0.9.0'
+    # 用仓库的声明对照已经签名的成品，防止打包器从旧目录取错管理器。
+    expected_info = plistlib.loads((project/'Resources/Info.plist').read_bytes())
+    assert result['versions']['Islet.app'] == expected_info['CFBundleShortVersionString']
+    for page in ('版本与部署.md','竞品对比与开发路线.md','数据管理.md','内核来源与更新.md','本机API.md'):
+        assert (root/'docs'/page).read_bytes() == (project/'docs'/page).read_bytes()
+    assert (root/'先读我.md').is_file()
     result['managerTestsPassed'] = len(passed)
     # 直接检查解压后的 Mach-O，防止错误地把高版本编译机生成的旧应用装入发行包。
     # 同时检查声明和实际目标，使验收报告能反映用户拿到的管理器最低系统要求。
     manager = root/'Islet.app/Contents'
+    # 发布版不能携带测试用钥匙串开关，尤其不能从测试启动分支泄漏到日常环境。
+    assert b'--use-mock-keychain' not in (manager/'MacOS/Islet').read_bytes()
     info = plistlib.loads((manager/'Info.plist').read_bytes())
-    assert info['CFBundleVersion'] == '11'
+    assert info['CFBundleVersion'] == expected_info['CFBundleVersion']
     result['managerBuild'] = info['CFBundleVersion']
     declared = info['LSMinimumSystemVersion']
     build = subprocess.check_output(['xcrun','vtool','-show-build',manager/'MacOS/Islet'],text=True)
@@ -105,14 +116,29 @@ with tempfile.TemporaryDirectory(prefix='islet-package-') as temp:
         assert any('签名安装' in line and 'IsletChromium' in line for line in tests)
     with zipfile.ZipFile(root/'Islet-source.zip') as source:
         assert source.read('Islet/Package.swift') == (project/'Package.swift').read_bytes()
-        assert not any(name.endswith(('.ed25519','.key','.p12','.dmg','.zip')) for name in source.namelist())
+        assert not any(name.lower().endswith(('.ed25519','.key','.p12','.pem','.dmg','.zip','.isletenv','.isletbackup'))
+                       or Path(name).name.startswith(('.env', 'Ant-Browser-')) for name in source.namelist())
         assert source.testzip() is None
         for folder in ['Sources','Kernel','Tests','Resources','scripts','Site','Design','docs']:
             for file in (project/folder).rglob('*'):
-                if "node_modules" not in file.parts and file.is_file() and file.suffix not in ['.pyc','.zip','.dmg','.key','.p12'] and file.name != '.DS_Store':
+                if (not (set(file.parts) & {"node_modules", ".cache", ".build", "__pycache__", ".git"})
+                        and file.is_file() and not file.is_symlink() and file.name != '.DS_Store'
+                        and not file.name.startswith('.env')
+                        and file.suffix.lower() not in ['.pyc','.zip','.dmg','.key','.pem','.p12','.ed25519','.isletenv','.isletbackup']):
                     assert source.read('Islet/'+str(file.relative_to(project))) == file.read_bytes(),file
-    for file in ['inspect.html','IsletDeviceTest.html']:
-        assert (root/'Islet.app/Contents/Resources'/file).read_bytes() == (project/('Resources' if file=='inspect.html' else 'Kernel/QA')/file).read_bytes()
+    for file in ['inspect.html', 'extension-start.html', 'extension-start.js', 'IsletDeviceTest.html']:
+        folder = 'Kernel/QA' if file == 'IsletDeviceTest.html' else 'Resources'
+        assert (manager/'Resources'/file).read_bytes() == (project/folder/file).read_bytes()
+    # 单独核验应用包内的来源声明，可选附带签名更新清单。这里不执行下载或访问私钥。
+    if dual:
+        command = ['xcrun', 'swift', project/'scripts/verify-kernel-provenance.swift', root]
+        if len(sys.argv) > 3:
+            command.append(Path(sys.argv[3]).resolve())
+        evidence = subprocess.check_output(command, timeout=240)
+        result['kernelProvenance'] = json.loads(evidence)
+        assert result['kernelProvenance']['verifiedSignedChannel'] == (len(sys.argv) > 3)
+        (archive.parent/'kernel-provenance.json').write_bytes(evidence)
+        print('PASS: 内核来源、常规与 QA 隔离及对应签名检查', flush=True)
     profile = Path(temp)/'Profile'
     profile.mkdir()
     result['regular'] = [regular(root/'IsletGecko.app',profile,flag) for flag in (False,True,False)]
@@ -120,9 +146,32 @@ with tempfile.TemporaryDirectory(prefix='islet-package-') as temp:
     result['qa'] = json.loads(qa)
     assert result['qa']['passed']
     if dual:
-        result['blink'] = subprocess.check_output(['python3',project/'Kernel/Chromium/smoke.py',root/'IsletChromium.app'],text=True).splitlines()
+        result['regionPermission'] = subprocess.check_output(
+            [sys.executable,'-B',project/'Tests/region_browsing.py',root/'IsletChromium.app',root/'IsletGecko.app'],
+            text=True,timeout=180).splitlines()
+        result['virtualDevice'] = json.loads(subprocess.check_output(
+            [sys.executable,'-B',project/'Tests/device_browsing.py',root/'IsletChromium.app',root/'IsletGecko.app'],
+            timeout=1800))
+        result['privacy'] = subprocess.check_output(['python3','-B',project/'Kernel/Chromium/privacy.py',root/'IsletChromium.app'],text=True,timeout=220).splitlines()
+        # 主进程通知退出与命令行导出 DOM 使用不同的收尾路径。分别记录结果，
+        # 二者都要求六轮逐项符合且正常退出。命令行异常时仍保留已验证的项目和摘要，
+        # 但脚本最终返回失败，绝不将一次成功的页面回执当成正常退出。
+        blink = [sys.executable, '-B', project/'Kernel/Chromium/smoke.py', root/'IsletChromium.app']
+        result['managedBlink'] = subprocess.check_output(blink + ['--managed-exit'], text=True, timeout=360).splitlines()
+        assert len(result['managedBlink']) == 6
+        print('PASS: Chromium 回环页面回执与管理器主进程退出，共六轮', flush=True)
+        cli = subprocess.run(blink, capture_output=True, text=True, timeout=560)
+        result['blink'] = cli.stdout.splitlines()
+        result['commandLineExit'] = cli.returncode
+        result['passed'] = cli.returncode == 0 and result['blink'] == result['managedBlink']
+        if not result['passed']:
+            result['commandLineIssue'] = ('Teardown watchdog expired' if 'Teardown watchdog expired' in cli.stderr
+                                          else '命令行回执或退出状态不符合预期')
+            print(cli.stderr[-1800:], file=sys.stderr)
     with archive.open('rb') as f:
         result['sha256'] = hashlib.file_digest(f,'sha256').hexdigest()
     path = archive.with_suffix('.tests.json')
     path.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
     print(result['versions'],result['sha256'],path)
+    if dual and not result['passed']:
+        raise SystemExit('独立 --dump-dom 验收失败，已保留双内核和管理器回执。')

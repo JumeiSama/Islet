@@ -25,7 +25,7 @@ struct BatchFields {
         if changeProxy {
             profile.proxy = proxy
             // 显式切换到系统网络后停用依赖代理的地区选项，避免后续启动因缺少节点失败。
-            if proxy == nil { profile.autoLanguage = nil; profile.autoTimezone = nil; profile.showCoordinates = nil }
+            if proxy == nil { profile.autoLanguage = nil; profile.autoTimezone = nil; profile.showCoordinates = nil; profile.useExitLocation = nil; profile.exitArea = nil }
         }
         try profile.validate()
     }
@@ -57,7 +57,7 @@ extension Store {
 
     func createProfiles(_ names:[String], browser:Browser, fields:BatchFields, template:EnvironmentTemplate? = nil) throws {
         guard !closing, (1...100).contains(names.count) else { throw Problem("每次可新建 1 到 100 个环境。") }
-        if fields.changeProxy && fields.proxy != nil && library.node(fields.proxy) == nil { throw Problem("所选节点不存在。") }
+        if fields.changeProxy && fields.proxy != nil && !library.hasExit(fields.proxy) { throw Problem("所选节点不存在。") }
         // 新建环境不继承已有账号或数据目录。先校验整组名称和设置，再统一写盘。
         var used = Set(library.profiles.map { $0.name.trimmed.lowercased() })
         let additions = try names.map { name -> Profile in
@@ -78,7 +78,7 @@ extension Store {
         try update { lib in
             let indices = lib.profiles.indices.filter { ids.contains(lib.profiles[$0].id) }
             guard indices.count == ids.count else { throw Problem("环境列表已变化，请重新选择。") }
-            if fields.changeProxy && fields.proxy != nil && lib.node(fields.proxy) == nil { throw Problem("所选节点不存在。") }
+            if fields.changeProxy && fields.proxy != nil && !lib.hasExit(fields.proxy) { throw Problem("所选节点不存在。") }
             var used = Set(lib.profiles.filter { !ids.contains($0.id) }.map { $0.name.trimmed.lowercased() })
             for (offset,i) in indices.enumerated() {
                 if let prefix = fields.prefix {

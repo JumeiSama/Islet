@@ -1,0 +1,272 @@
+--- a/modules/libpref/init/StaticPrefList.yaml
++++ b/modules/libpref/init/StaticPrefList.yaml
+@@ -6165,6 +6165,22 @@
+   value: -1
+   mirror: always
+ 
++# 由当前环境的 user.js 设置。Worker 使用原子镜像，不回调主线程。
++- name: dom.islet.memoryEnabled
++  type: RelaxedAtomicBool
++  value: false
++  mirror: always
++
++- name: dom.islet.memoryMiB
++  type: RelaxedAtomicUint32
++  value: 0
++  mirror: always
++
++- name: dom.islet.noiseDBFS
++  type: RelaxedAtomicInt32
++  value: 0
++  mirror: always
++
+ # Maximum value of navigator.hardwareConcurrency.
+ - name: dom.maxHardwareConcurrency
+   type: RelaxedAtomicUint32
+@@ -21178,6 +21194,11 @@
+   value: true
+   mirror: once
+ 
++- name: webgl.islet.virtualModel
++  type: DataMutexString
++  value: ""
++  mirror: always
++
+ - name: webgl.override-unmasked-renderer
+   type: DataMutexString
+   value: ""
+--- a/dom/webidl/Navigator.webidl
++++ b/dom/webidl/Navigator.webidl
+@@ -301,6 +301,9 @@
+ };
+ 
+ interface mixin NavigatorConcurrentHardware {
++  // 与常规设备内存接口相同，只向安全上下文暴露容量。
++  [SecureContext, Pref="dom.islet.memoryEnabled"]
++  readonly attribute float deviceMemory;
+   readonly attribute unsigned long long hardwareConcurrency;
+ };
+ 
+--- a/dom/base/Navigator.h
++++ b/dom/base/Navigator.h
+@@ -177,6 +177,7 @@
+   void GetBuildID(nsAString& aBuildID, CallerType aCallerType,
+                   ErrorResult& aRv) const;
+   bool JavaEnabled() { return false; }
++  float DeviceMemory() const;
+   uint64_t HardwareConcurrency();
+   bool TaintEnabled() { return false; }
+ 
+--- a/dom/base/Navigator.cpp
++++ b/dom/base/Navigator.cpp
+@@ -688,6 +688,12 @@
+   return gpcStatus;
+ }
+ 
++// 按整数 MiB 传递，避免转换 12.5 GiB 之类的值时被截断。
++float Navigator::DeviceMemory() const {
++  const uint32_t size = StaticPrefs::dom_islet_memoryMiB();
++  return size >= 256 && size <= 1048576 ? size / 1024.0f : 0.0f;
++}
++
+ uint64_t Navigator::HardwareConcurrency() {
+   workerinternals::RuntimeService* rts =
+       workerinternals::RuntimeService::GetOrCreateService();
+--- a/dom/workers/WorkerNavigator.h
++++ b/dom/workers/WorkerNavigator.h
+@@ -107,6 +107,7 @@
+ 
+   void SetLanguages(const nsTArray<nsString>& aLanguages);
+ 
++  float DeviceMemory() const;
+   uint64_t HardwareConcurrency() const;
+ 
+   StorageManager* Storage();
+--- a/dom/workers/WorkerNavigator.cpp
++++ b/dom/workers/WorkerNavigator.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include "mozilla/dom/WorkerNavigator.h"
+ 
++#include "mozilla/StaticPrefs_dom.h"
+ #include "ErrorList.h"
+ #include "MainThreadUtils.h"
+ #include "RuntimeService.h"
+@@ -226,6 +227,12 @@
+   runnable->Dispatch(workerPrivate, Canceling, aRv);
+ }
+ 
++// 按整数 MiB 传递，避免转换 12.5 GiB 之类的值时被截断。
++float WorkerNavigator::DeviceMemory() const {
++  const uint32_t size = StaticPrefs::dom_islet_memoryMiB();
++  return size >= 256 && size <= 1048576 ? size / 1024.0f : 0.0f;
++}
++
+ uint64_t WorkerNavigator::HardwareConcurrency() const {
+   RuntimeService* rts = RuntimeService::GetService();
+   MOZ_ASSERT(rts);
+--- a/dom/canvas/ClientWebGLContext.cpp
++++ b/dom/canvas/ClientWebGLContext.cpp
+@@ -2505,6 +2505,30 @@
+   // -
+ 
+   if (!debug) {
++    // 两版 WebGL 共用此路径。只为允许读取的参数返回环境中设置的
++    // 设备名称，不启用被禁用的扩展，不改变驱动、纹理能力或实际绘制。
++    if (pname == LOCAL_GL_RENDERER ||
++        (pname == dom::WEBGL_debug_renderer_info_Binding::UNMASKED_RENDERER_WEBGL &&
++         IsExtensionEnabled(WebGLExtensionID::WEBGL_debug_renderer_info))) {
++      nsAutoString label;
++      {
++        const auto model = StaticPrefs::webgl_islet_virtualModel();
++        if (!model->IsEmpty() && model->Length() <= 240) {
++          AppendUTF8toUTF16(*model, label);
++        }
++      }
++      // 在分配 JS 字符串前释放偏好锁，避免 GC 与 Worker 争抢同一把锁。
++      if (!label.IsEmpty()) {
++        JSString* result = JS_NewUCStringCopyN(cx, label.get(), label.Length());
++        if (!result) {
++          rv.Throw(NS_ERROR_OUT_OF_MEMORY);
++          return;
++        }
++        retval.setString(result);
++        return;
++      }
++    }
++
+     const auto GetUnmaskedRenderer = [&]() {
+       const auto prefLock = StaticPrefs::webgl_override_unmasked_renderer();
+       if (!prefLock->IsEmpty()) {
+--- a/dom/webgpu/Adapter.cpp
++++ b/dom/webgpu/Adapter.cpp
+@@ -10,10 +10,12 @@
+ #include "Device.h"
+ #include "Instance.h"
++#include "IsletGPU.h"
+ #include "SupportedFeatures.h"
+ #include "SupportedLimits.h"
+ #include "ipc/WebGPUChild.h"
+ #include "mozilla/Assertions.h"
+ #include "mozilla/ErrorResult.h"
++#include "mozilla/StaticPrefs_webgl.h"
+ #include "mozilla/dom/BindingDeclarations.h"
+ #include "mozilla/dom/Promise.h"
+ #include "mozilla/dom/WebGPUBinding.h"
+@@ -24,6 +26,35 @@
+ 
+ GPU_IMPL_CYCLE_COLLECTION(AdapterInfo, mParent)
+ GPU_IMPL_JS_WRAP(AdapterInfo)
++
++// 只读取环境的型号。未设置和未知型号沿用 Gecko 的空字段，
++// 避免把某个环境的自定义名称与本机设备信息拼接在一起。
++static islet_gpu::Match IsletAdapterMatch() {
++  const auto model = StaticPrefs::webgl_islet_virtualModel();
++  return islet_gpu::Lookup(std::string_view(model->BeginReading(), model->Length()));
++}
++
++void AdapterInfo::GetVendor(nsString& s) const {
++  s.AssignASCII(IsletAdapterMatch().vendor);
++}
++
++void AdapterInfo::GetArchitecture(nsString& s) const {
++  s.AssignASCII(IsletAdapterMatch().architecture);
++}
++
++void AdapterInfo::GetDevice(nsString& s) const {
++  s.AssignASCII(IsletAdapterMatch().device);
++}
++
++// GPUAdapter.info 与 GPUDevice.adapterInfo 共用此实现。只读环境型号，
++// 不查询物理设备名称。未设置时保留 Gecko 的空描述，避免泄露硬件信息。
++void AdapterInfo::GetDescription(nsString& s) const {
++  s.Truncate();
++  const auto model = StaticPrefs::webgl_islet_virtualModel();
++  if (!model->IsEmpty() && model->Length() <= 240) {
++    AppendUTF8toUTF16(*model, s);
++  }
++}
+ 
+ uint32_t AdapterInfo::SubgroupMinSize() const {
+   // From the spec. at
+--- a/dom/webgpu/Adapter.h
++++ b/dom/webgpu/Adapter.h
+@@ -57,10 +57,10 @@
+   /// Changing implementation in a way that increases fingerprinting
+   /// surface? Please create a bug in [Core::Privacy: Anti
+   /// Tracking](https://bugzilla.mozilla.org/enter_bug.cgi?product=Core&component=Privacy%3A%20Anti-Tracking)
+-  void GetVendor(nsString& s) const { s = nsString(); }
+-  void GetArchitecture(nsString& s) const { s = nsString(); }
+-  void GetDevice(nsString& s) const { s = nsString(); }
+-  void GetDescription(nsString& s) const { s = nsString(); }
++  void GetVendor(nsString& s) const;
++  void GetArchitecture(nsString& s) const;
++  void GetDevice(nsString& s) const;
++  void GetDescription(nsString& s) const;
+   uint32_t SubgroupMinSize() const;
+   uint32_t SubgroupMaxSize() const;
+   bool IsFallbackAdapter() const;
+--- a/dom/media/webaudio/AudioDestinationNode.cpp
++++ b/dom/media/webaudio/AudioDestinationNode.cpp
+@@ -4,6 +4,9 @@
+ 
+ #include "AudioDestinationNode.h"
+ 
++#include <cmath>
++#include <random>
++#include "mozilla/RandomNum.h"
+ #include "AlignmentUtils.h"
+ #include "AudibilityMonitor.h"
+ #include "AudioContext.h"
+@@ -73,7 +76,17 @@
+         mNumberOfChannels(aNode->ChannelCount()),
+         mLength(aNode->Length()),
+         mSampleRate(aNode->Context()->SampleRate()),
+-        mBufferAllocated(false) {}
++        mBufferAllocated(false) {
++    // 每次离线渲染单独取种，不保存可关联环境的稳定噪声序列。
++    const int db = StaticPrefs::dom_islet_noiseDBFS();
++    if (db == -72 || db == -54 || db == -36) {
++      const auto seed = RandomUint64();
++      if (seed) {
++        mGenerator.seed(static_cast<uint32_t>(*seed));
++        mNoisePeak = std::sqrt(3.0f) * std::pow(10.0f, db / 20.0f);
++      }
++    }
++  }
+ 
+   void ProcessBlock(AudioNodeTrack* aTrack, GraphTime aFrom,
+                     const AudioBlock& aInput, AudioBlock* aOutput,
+@@ -85,7 +98,7 @@
+ 
+     // The output buffer is allocated lazily, on the rendering thread, when
+     // non-null input is received.
+-    if (!mBufferAllocated && !aInput.IsNull()) {
++    if (!mBufferAllocated && (!aInput.IsNull() || mNoisePeak > 0)) {
+       // These allocations might fail if content provides a huge number of
+       // channels or size, but it's OK since we'll deal with the failure
+       // gracefully.
+@@ -131,6 +144,14 @@
+           }
+         }
+       }
++      // 在写入最终离线缓冲区时仅叠加一次。静音块已清零，尾块只处理
++      // duration 个样本。事件、Promise 和多次读取共享结果，实时路径不变。
++      if (mNoisePeak > 0) {
++        std::uniform_real_distribution<float> noise(-mNoisePeak, mNoisePeak);
++        for (uint32_t j = 0; j < duration; ++j) {
++          outputData[j] += noise(mGenerator);
++        }
++      }
+     }
+     mWriteIndex += duration;
+ 
+@@ -187,6 +208,8 @@
+   // How many frames the OfflineAudioContext intends to produce.
+   uint32_t mLength;
+   float mSampleRate;
++  float mNoisePeak = 0.0f;
++  std::minstd_rand mGenerator;
+   bool mBufferAllocated;
+ };
+ 

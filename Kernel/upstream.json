@@ -1,0 +1,28 @@
+{
+  "IsletGecko": {
+    "version": "162.0.1",
+    "bundleID": "org.mozilla.isletgecko",
+    "revision": 4,
+    "sourceStamp": "fdd738b6e67272b321ff9d63b5fe032badd32d90",
+    "sourceURL": "https://archive.mozilla.org/pub/firefox/releases/162.0.1/source/firefox-162.0.1.source.tar.xz",
+    "sourceSHA512": "1346b00738c3e6ec2fc21203b1b82df9855b1642923cc05ac840d3af3d5301aba6ea44e1f85fd3bb21d6bfebe723a84415e748b93a993b4302820ec2b4ab5f1a",
+    "markers": {
+      "IsletVirtualDevice": "1",
+      "IsletGPUModel": "1",
+      "IsletGPUIdentity": "1"
+    }
+  },
+  "IsletChromium": {
+    "version": "162.0.8228.0",
+    "bundleID": "local.islet.chromium",
+    "revision": 4,
+    "sourceStamp": "9f4260e1b9001cba8c27c9cc0a382a37884d1e24",
+    "sourceURL": "https://chromium.googlesource.com/chromium/src/+/9f4260e1b9001cba8c27c9cc0a382a37884d1e24",
+    "markers": {
+      "IsletPrivacyRevision": "2",
+      "IsletVirtualDevice": "1",
+      "IsletGPUModel": "1",
+      "IsletGPUIdentity": "1"
+    }
+  }
+}

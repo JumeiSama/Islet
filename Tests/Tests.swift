@@ -26,11 +26,19 @@ func sample(_ port: Int, _ name: String = "DIRECT") -> String {
 @main
 struct Tests {
     @MainActor static func main() async {
+        setbuf(stdout,nil)
         do {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Islet 测试 \(UUID().uuidString)")
             let storage = Storage(root:dir)
             try storage.prepare(dir)
             defer { try? FileManager.default.removeItem(at:dir) }
+            if CommandLine.arguments.contains("--portable") {
+                try await integration(storage,portableOnly:true)
+                return
+            }
+            try await packageTests(Storage(root:dir.appendingPathComponent("packages")))
+            try await siteDataTests(dir.appendingPathComponent("siteData"))
+            if CommandLine.arguments.contains("--data-tools") { return }
             try await profileOpsTests(Storage(root:dir.appendingPathComponent("profileOps")))
             try await proxyToolsTests(Storage(root:dir.appendingPathComponent("proxyTools")))
             try await vaultTests(Storage(root:dir.appendingPathComponent("vault")))
@@ -130,7 +138,7 @@ struct Tests {
         try rejects("参数注入") { try bad.validate() }
     }
 
-    @MainActor static func integration(_ storage: Storage) async throws {
+    @MainActor static func integration(_ storage: Storage,portableOnly:Bool = false) async throws {
         let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath)
         let exe = root.appendingPathComponent(".build/deps/mihomo")
         let fixture = try Subscription.file(root.appendingPathComponent("Tests/protocols.yaml"))
@@ -167,6 +175,9 @@ struct Tests {
         let manager = try Store(storage:managed,binary:exe,landing:root.appendingPathComponent("Resources/inspect.html"))
         manager.useTestKey(SymmetricKey(size:.bits256))
         try manager.add(nodes)
+        try await portableBrowserTests(storage:storage,node:nodes[0],binary:exe,report:report)
+        if portableOnly { return }
+        try await groupTests(manager,nodes,report:report)
         do { try await browserPrivacy(manager,nodes:nodes,report:report) }
         catch { await manager.shutdown(); throw error }
         await manager.checkProxy(nodes[0].id)
@@ -251,7 +262,7 @@ struct Tests {
         try storage.prepare(dir)
         let file = URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("Resources/inspect.html")
         let plan = try LaunchPlan(profile:profile,directory:dir,landing:file,localPort:port)
-        let p = Process(), output = Pipe()
+        let p = Process()
         guard let binary = profile.browser.binary else { throw Problem("测试需要 Google Chrome。") }
         p.executableURL = binary
         // 通过改动期望值构造反例，浏览器的实际颜色偏好保持不变。
@@ -261,10 +272,16 @@ struct Tests {
             args.append(page.replacingOccurrences(of:"theme=dark",with:"theme=light"))
         }
         // 让检测页完成异步 OfflineAudioContext 渲染再导出 DOM。
-        let waitForAudio = profile.experiment == nil ? [] : ["--virtual-time-budget=5000"]
-        p.arguments = ["--headless","--dump-dom","--disable-component-update"] + waitForAudio + args
+        let waitForAudio = profile.experiment == nil && profile.activeDevice.noise == .off ? [] : ["--virtual-time-budget=5000"]
+        // 临时资料不用日常钥匙串，避免新签名内核的系统提示影响无头测试。
+        p.arguments = ["--headless","--dump-dom","--disable-component-update","--use-mock-keychain"] + waitForAudio + args
         p.environment = plan.environment
-        p.standardOutput = output
+        // Chrome 的辅助进程可能继承 stdout。使用临时文件，避免主进程退出后管道迟迟没有 EOF。
+        let result = dir.appendingPathComponent("test-output.html")
+        try Data().write(to:result)
+        let handle = try FileHandle(forWritingTo:result)
+        defer { try? handle.close(); try? FileManager.default.removeItem(at:result) }
+        p.standardOutput = handle
         let log = dir.appendingPathComponent("test.log")
         try Data().write(to:log)
         let logFile = try FileHandle(forWritingTo:log)
@@ -276,8 +293,8 @@ struct Tests {
             if p.isRunning { p.terminate() }
         }
         defer { watchdog.cancel() }
-        let bytes = output.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
+        let bytes = try Data(contentsOf:result)
         if bytes.isEmpty { return try String(contentsOf:log,encoding:.utf8) }
         return String(decoding:bytes,as:UTF8.self)
     }

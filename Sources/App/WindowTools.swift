@@ -408,3 +408,131 @@ final class WindowToolsModel: ObservableObject {
         status = "\(verb) \(done) / \(owners.count)" + (errors.isEmpty ? "。" : " · " + (errors.values.first ?? "请检查窗口状态。"))
     }
 }
+
+// 翻页是用户在 Islet 控制区主动发起的固定阅读动作。控制区只产生“上一页”和
+// “下一页”，无需读取其他应用输入、网页内容、地址栏或剪贴板。
+enum ReadingPage: Equatable {
+    case previous, next
+
+    // 触控板一个手势会送来许多小增量。反向时清空累积值，松手后的惯性不再翻页。
+    struct Wheel {
+        private var distance = 0.0
+        private var last: TimeInterval?
+        private var sampled: TimeInterval?
+        mutating func turn(_ delta: Double, precise: Bool, time: TimeInterval) -> ReadingPage? {
+            guard delta.isFinite, time.isFinite, delta != 0 else { return nil }
+            if let sampled, time - sampled > 0.35 || time < sampled { distance = 0 }
+            sampled = time
+            if distance.sign != delta.sign { distance = 0 }
+            distance += delta
+            guard (!precise || abs(distance) >= 65), time - (last ?? -1) >= 0.30 else { return nil }
+            distance = 0
+            last = time
+            return delta > 0 ? .previous : .next
+        }
+    }
+
+    @MainActor static func destinations(source:UUID?, targets:Set<UUID>, store:Store) throws -> [WindowOwner] {
+        guard !store.closing, let source, !targets.isEmpty, !targets.contains(source) else {
+            throw Problem("请选择一个源窗口和至少一个其他窗口。")
+        }
+        let owners = try ([source]+targets).map { WindowOwner(id:$0,pid:try store.windowPID($0)) }
+        guard Set(owners.map(\.pid)).count == owners.count else { throw Problem("窗口进程重复，请重新选择。") }
+        return owners
+    }
+
+    @MainActor func turn(source:UUID?, targets:Set<UUID>, store:Store) async throws -> Int {
+        try await WindowInput.page(self).send(source:source,targets:targets,store:store)
+    }
+}
+
+// 只处理用户在可见控制面板上主动发起的单次操作。没有全局输入监听、
+// 剪贴板读取、录制或后台重放。鼠标坐标以窗口左上角为原点归一化。
+enum WindowInput {
+    case page(ReadingPage), arrow(Arrow), click(CGPoint), text(String)
+
+    enum Arrow: String, CaseIterable {
+        case left, up, down, right
+        var code: CGKeyCode {
+            switch self { case .left:123; case .up:126; case .down:125; case .right:124 }
+        }
+    }
+
+    func events(in frame:CGRect) throws -> [CGEvent] {
+        if case .click(let unit) = self {
+            let point = CGPoint(x:frame.minX + unit.x * frame.width, y:frame.minY + unit.y * frame.height)
+            // 不允许控制区触及标题栏、窗口控制按钮和边缘拖拽区。
+            guard unit.x.isFinite, unit.y.isFinite, point.y >= frame.minY + 96,
+                  frame.insetBy(dx:8,dy:8).contains(point) else {
+                throw Problem("点击超出控制区。请避开窗口边缘和上方工具栏。")
+            }
+            return try [CGEventType.leftMouseDown,.leftMouseUp].map { type in
+                guard let event = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:point,
+                                          mouseButton:.left) else { throw Problem("无法生成点击事件。") }
+                event.flags = []
+                event.setIntegerValueField(.mouseEventClickState,value:1)
+                return event
+            }
+        }
+        let code:CGKeyCode
+        var characters = [UniChar]()
+        switch self {
+        case .page(let direction): code = direction == .previous ? 116 : 121
+        case .arrow(let arrow): code = arrow.code
+        case .text(let content):
+            // 一次只发送用户明确确认的短文本，不发送回车或快捷键，防止自动提交表单。
+            guard (1...20).contains(content.utf16.count), content.rangeOfCharacter(from:.controlCharacters) == nil,
+                  content.rangeOfCharacter(from:.newlines) == nil else { throw Problem("请输入不超过 20 个 UTF-16 单位的单行文本。") }
+            characters = Array(content.utf16)
+            code = 0
+        case .click: throw Problem("点击坐标无效。")
+        }
+        return try [true,false].map { isDown in
+            guard let event = CGEvent(keyboardEventSource:nil,virtualKey:code,keyDown:isDown)
+            else { throw Problem("无法生成键盘指令。") }
+            event.flags = characters.isEmpty ? [.maskSecondaryFn,.maskNumericPad] : []
+            if !characters.isEmpty {
+                characters.withUnsafeBufferPointer {
+                    event.keyboardSetUnicodeString(stringLength:$0.count,unicodeString:$0.baseAddress!)
+                }
+            }
+            return event
+        }
+    }
+
+    @MainActor func send(source:UUID?,targets:Set<UUID>,store:Store) async throws -> Int {
+        let owners = try ReadingPage.destinations(source:source,targets:targets,store:store)
+        guard AXIsProcessTrusted() else { throw Problem("请在系统设置中允许 Islet 使用辅助功能。") }
+        // 对所有目标预先校验，避免一个窗口无效却已向其他窗口发送操作。
+        var windows: [OwnedWindow] = []
+        for owner in owners {
+            let window = try await OwnedWindow.resolve(owner,store:store,restoring:false)
+            windows.append(window)
+        }
+        try Task.checkCancellation()
+        let deliveries = try windows.map { window in
+            try window.owner.verify(store)
+            try window.checkReadingWindow()
+            return (window.owner,try events(in:window.frame()))
+        }
+        guard NSApp.isActive, AXIsProcessTrusted() else { throw Problem("请保持 Islet 控制面板在前台。") }
+        for (owner, pair) in deliveries {
+            try owner.verify(store)
+            for event in pair { event.postToPid(owner.pid) }
+        }
+        return deliveries.count
+    }
+}
+
+private extension OwnedWindow {
+    func checkReadingWindow() throws {
+        let app = AXUIElementCreateApplication(owner.pid)
+        AXUIElementSetMessagingTimeout(app, 0.35)
+        guard Self.read(element,kAXMinimizedAttribute) as? Bool == false,
+              let focus = Self.read(app,kAXFocusedWindowAttribute), CFEqual(focus,element),
+              let windows = Self.read(app,kAXWindowsAttribute) as? [AXUIElement],
+              windows.filter({ Self.standard($0,pid:owner.pid) }).count == 1 else {
+            throw Problem("请还原窗口，每个环境只保留一个浏览器窗口，并关闭弹窗。")
+        }
+    }
+}

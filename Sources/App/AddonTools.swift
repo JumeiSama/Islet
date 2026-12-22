@@ -238,10 +238,10 @@ struct AddonAudit: Identifiable {
     }
 }
 
-// 只接受普通单卷 ZIP。整包不落地解压，逐项有界解码并验证 CRC，
-// 仅保留根清单。中央目录和本地头必须描述同一组连续记录，避免不同
+// 只接受普通单卷 ZIP。逐项有界解码并验证 CRC，归档时只保留根清单。
+// 仅在部署流程中，调用方才会接收解码后的普通文件。中央目录和本地头必须描述同一组连续记录，避免不同
 // 解压器看到不同的路径、大小或隐藏条目。拒绝不支持的格式比猜测安全。
-private struct AddonZIP {
+struct AddonZIP {
     static let limit = 32 * 1024 * 1024
     let data: Data
     private var invalid:Problem { Problem("ZIP 结构不完整或不受支持，请使用普通未加密的 ZIP。") }
@@ -294,7 +294,7 @@ private struct AddonZIP {
         return output
     }
 
-    func manifest() throws -> [String:Any] {
+    func manifest(consume:(([String],Data) throws -> Void)? = nil) throws -> [String:Any] {
         let end = data.count - 22
         guard end >= 0, data.count <= Self.limit, long(end) == 0x06054b50,
               long(end+4) == 0, word(end+8) == word(end+10), word(end+20) == 0,
@@ -358,6 +358,7 @@ private struct AddonZIP {
             }
             records.append(local..<recordEnd)
             let decoded = try unpack(start..<finish,method:method,size:size,checksum:checksum)
+            if !directory { try consume?(parts,decoded) }
             if path == "manifest.json" { root = decoded }
             cursor = next
         }
@@ -393,7 +394,7 @@ struct AddonArchive: Codable, Identifiable, Equatable {
         return folder
     }
 
-    private static func metadata(_ data:Data, id:UUID = UUID()) throws -> Self {
+    static func metadata(_ data:Data, id:UUID = UUID()) throws -> Self {
         let json = try AddonZIP(data:data).manifest()
         let snapshot = try AddonSnapshot.read(json)
         guard let name = json["name"] as? String, ReleaseNumber(snapshot.version) != nil else {
@@ -426,7 +427,7 @@ struct AddonArchive: Codable, Identifiable, Equatable {
         }
     }
 
-    fileprivate func discard(_ storage:Storage) {
+    func discard(_ storage:Storage) {
         if let folder = try? Self.folder(storage) { unlinkat(folder.fd,filename,0) }
     }
 
@@ -509,5 +510,48 @@ extension Store {
                 config.archives[index].selected = config.archives[index].id == item.id
             }
         }
+    }
+}
+
+extension AddonArchive {
+    func checkForDeployment(_ storage:Storage) throws {
+        let original = try verified(storage)
+        let json = try AddonZIP(data:original).manifest()
+        guard json["manifest_version"] as? Int == 3 else { throw Problem("本地部署要求 Manifest V3 扩展。") }
+    }
+
+    func install(_ storage:Storage,slot:UUID) throws -> String {
+        // 只在确认分配后的启动路径展开已核验的包。使用私有临时目录并原子交换，
+        // 避免增量覆盖后留下旧脚本，也不从用户提供的路径或 URL 加载扩展。
+        let original = try verified(storage)
+        let base = storage.root.appendingPathComponent("ManagedAddons")
+        guard let container = try VaultIO.directory(base,create:true) else { throw VaultIO.unsafe }
+        defer { close(container) }
+        let name = slot.uuidString, temp = ".prepare-" + UUID().uuidString
+        let stage = base.appendingPathComponent(temp)
+        let path = base.appendingPathComponent(name).path
+        guard !path.contains(","), mkdirat(container,temp,0o700) == 0 else { throw VaultIO.unsafe }
+        defer { try? FileManager.default.removeItem(at:stage) }
+        let json = try AddonZIP(data:original).manifest { parts,bytes in
+            var parent = stage
+            for part in parts.dropLast() {
+                parent.appendPathComponent(part)
+                guard let directory = try VaultIO.directory(parent,create:true) else { throw VaultIO.unsafe }
+                close(directory)
+            }
+            guard let filename = parts.last, let folder = try VaultIO.directory(parent) else { throw VaultIO.unsafe }
+            defer { close(folder) }
+            let file = openat(folder,filename,O_WRONLY | O_NOFOLLOW | O_CLOEXEC | O_CREAT | O_EXCL,0o600)
+            guard file >= 0 else { throw VaultIO.unsafe }
+            defer { close(file) }
+            try FileHandle(fileDescriptor:file,closeOnDealloc:false).write(contentsOf:bytes)
+        }
+        guard json["manifest_version"] as? Int == 3 else { throw Problem("本地部署要求 Manifest V3 扩展。") }
+        let old = try VaultIO.info(container,name)
+        guard old == nil || old!.st_mode & S_IFMT == S_IFDIR,
+              renameatx_np(container,temp,container,name,UInt32(old == nil ? RENAME_EXCL : RENAME_SWAP)) == 0 else {
+            throw Problem("本地扩展无法切换版本，已保留原目录。")
+        }
+        return path
     }
 }

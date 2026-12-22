@@ -2,9 +2,15 @@ import SwiftUI
 
 enum WorkspacePanel: String, Identifiable {
     case sheets, vault, disk, recycle, service, tasks, proxies, windows, addons
+    case backup, cookies, links, groups, packages
     var id: String { rawValue }
-    @MainActor @ViewBuilder func panel(_ store:Store) -> some View {
+    @MainActor @ViewBuilder func panel(_ store:Store, selection:Set<UUID> = []) -> some View {
         switch self {
+        case .backup: EnvironmentBackupPanel(store:store,selection:selection)
+        case .cookies: CookiePanel(store:store,selection:selection)
+        case .links: DefaultLinksPanel(store:store)
+        case .groups: ProxyGroupPanel(store:store)
+        case .packages: LocalPackagePanel(store:store)
         case .sheets: SheetsPanel(store:store)
         case .vault: VaultPanel(store:store)
         case .disk: DiskPanel(store:store)
@@ -63,6 +69,7 @@ private struct RecyclePanel:View {
             Text("保留原目录及配置，直到手动移出。恢复时保留原标识，同名环境将自动改名。").foregroundStyle(.secondary)
             List(items,selection:$selected) { item in
                 HStack {
+                    ProfileBadge(id:item.id,motif:.sea)
                     VStack(alignment:.leading) {
                         Text(item.profile.name).fontWeight(.medium)
                         Text(item.profile.browser.rawValue + " · " + item.removed.formatted()).font(.caption).foregroundStyle(.secondary)
@@ -130,6 +137,7 @@ private struct LocalServicePanel:View {
     @ObservedObject var service: LocalService
     @Environment(\.dismiss) private var dismiss
     @State private var control = false
+    @State private var edits = false
     @State private var reveal = false
     @State private var error = ""
     var body:some View {
@@ -140,7 +148,10 @@ private struct LocalServicePanel:View {
                 Text(service.message).foregroundStyle(.secondary)
             }
             Text("仅允许本机访问。每次开启后生成临时令牌，关闭服务或退出 Islet 后失效。仅向信任的本机工具提供令牌。")
-            Toggle("允许通过 API 启动和停止已有环境",isOn:$control).disabled(service.active)
+            Toggle("允许启动和停止环境",isOn:$control).disabled(service.active)
+            Toggle("允许查看出口名称、新建、编辑和回收环境",isOn:$edits).disabled(service.active)
+            Text(service.active ? "如需更改权限，请先停止服务。重新开启后令牌会更新。" : "默认只读。接口不会返回 Cookie、代理凭据、首页或备注。")
+                .font(.callout).foregroundStyle(.secondary)
             if let port = service.port {
                 Text("http://127.0.0.1:" + String(port)).monospaced().textSelection(.enabled)
                 DisclosureGroup("显示临时令牌",isExpanded:$reveal) {
@@ -150,7 +161,10 @@ private struct LocalServicePanel:View {
             GroupBox("HTTP/1.1 · Authorization: Bearer <令牌>") {
                 VStack(alignment:.leading,spacing:6) {
                     Text("GET   /v1/status")
-                    Text("GET   /v1/profiles")
+                    Text("GET   /v1/profiles\nGET   /v1/profiles/{id}")
+                    if edits {
+                        Text("GET   /v1/exits\nPOST  /v1/profiles\nPUT / PATCH / DELETE  /v1/profiles/{id}")
+                    }
                     if control { Text("POST  /v1/profiles/{id}/start\nPOST  /v1/profiles/{id}/stop") }
                 }.monospaced().frame(maxWidth:.infinity,alignment:.leading).padding(8)
             }
@@ -159,13 +173,13 @@ private struct LocalServicePanel:View {
                 Button(service.active ? "停止服务" : "开启服务") {
                     do {
                         error = ""; reveal = false
-                        if service.active { service.stop() } else { try service.start(store,allowControl:control) }
+                        if service.active { service.stop() } else { try service.start(store,allowControl:control,allowEdits:edits) }
                     } catch { self.error = error.localizedDescription }
                 }
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.padding(24).frame(width:540).onAppear { control = service.control }
+        }.padding(24).frame(width:540).onAppear { control = service.control; edits = service.writeProfiles }
     }
 }
 
@@ -213,6 +227,7 @@ private struct DiskPanel:View {
             let available = eligible
             List(store.library.profiles) { p in
                 HStack {
+                    ProfileBadge(id:p.id,motif:.sea)
                     Toggle(p.name,isOn:Binding(get:{ chosen.contains(p.id) && available.contains(p.id) },set:{ on in
                         if on { chosen.insert(p.id) } else { chosen.remove(p.id) }
                     })).disabled(job != nil || !available.contains(p.id)).lineLimit(1)

@@ -1,6 +1,95 @@
 import Foundation
 
 extension Tests {
+    static func browsingDevices(_ page: URL, _ storage: Storage) throws {
+        let input = KernelSettings(gpu:"测试 A / 123",memory:"12.5",noise:.medium)
+        var p = Profile(name:"内核",browser:.isletGecko,homepage:"https://example.invalid/a")
+        p.kernelSettings = input
+        try check(p.activeDevice == KernelSettings(),"历史 QA 设置影响了日常浏览")
+        p.browsingDevice = input
+        try p.validate()
+        try check(try JSONDecoder().decode(Profile.self,from:JSONEncoder().encode(p)) == p,"日常设备未保存")
+        let prefs = p.firefoxPrivacy.preferences(profile:p,port:nil)
+        try check(prefs["webgl.islet.virtualModel"] as? String == input.gpu &&
+                  prefs["dom.islet.memoryMiB"] as? Int == 12800 &&
+                  prefs["dom.islet.noiseDBFS"] as? Int == -54,"Gecko 参数丢失")
+        try rejects("误用旧内核") { try p.checkDeviceSupport(page) }
+        // r2 可以沿用内存、音频与定位。只有自定义型号需要新增的能力标记。
+        let contents = storage.root.appendingPathComponent("TestEngine.app/Contents")
+        let resources = contents.appendingPathComponent("Resources")
+        let executable = contents.appendingPathComponent("MacOS/TestEngine")
+        try storage.prepare(resources)
+        try Data("1".utf8).write(to:resources.appendingPathComponent("IsletVirtualDevice"))
+        try rejects("r2 不能承诺 WebGPU 型号联动") { try p.checkDeviceSupport(executable) }
+        var legacy = p
+        legacy.browsingDevice.gpu = ""
+        try legacy.checkDeviceSupport(executable)
+        try Data("1".utf8).write(to:resources.appendingPathComponent("IsletGPUModel"))
+        try rejects("r3 未提供设备 ID") { try p.checkDeviceSupport(executable) }
+        var glOnly = p
+        glOnly.firefoxPrivacy.blockGPU = true
+        try glOnly.checkDeviceSupport(executable)
+        try Data("1".utf8).write(to:resources.appendingPathComponent("IsletGPUIdentity"))
+        try p.checkDeviceSupport(executable)
+        let mobile = GPUIdentity("nViDia GeForce RTX-3060 Laptop GPU")
+        let desktop = GPUIdentity("RTX 3060")
+        try check(mobile.vendor == "nvidia" && mobile.architecture == "ampere" &&
+                  mobile.device == "0x2520" && desktop.device == "0x2503" &&
+                  desktop.representative && mobile.representative,"未区分桌面和便携版参考 ID")
+        let apple = GPUIdentity("Apple M2 Pro")
+        try check(apple.vendor == "apple" && apple.architecture == "metal-3" && apple.device.isEmpty,
+                  "Apple 型号不应编造 PCI ID")
+        for invalid in ["AMD RTX 4090","RTX 4090 other","RX 7900 XTX Pro","绘图 A",""] {
+            let unknown = GPUIdentity(invalid)
+            try check(unknown.vendor.isEmpty && unknown.architecture.isEmpty && unknown.device.isEmpty,
+                      "不明确的型号不应推断设备")
+        }
+        print("PASS: WebGPU 型号目录、参考 ID、冲突回退、Apple 设备及 r3 兼容")
+        for engine in KernelFeed.browsers {
+            var example = p
+            example.browser = engine
+            example.browsingDevice.gpu = "AMD Radeon RX 7900 XTX"
+            let metadata = try example.inspectionURL(page).fragment ?? ""
+            try check(metadata.contains("gpuVendor=amd") && metadata.contains("gpuArchitecture=rdna-3") &&
+                      metadata.contains("gpuDevice=0x744c"),"WebGPU 设备对照缺失")
+            example.browsingDevice.gpu = "A + B & 30%"
+            let query = try example.inspectionURL(page).fragment ?? ""
+            try check(query.contains("renderer=A%20%2B%20B%20%26%2030%25") &&
+                      query.contains("gpuModel=A%20%2B%20B%20%26%2030%25"),"图形接口型号编码不一致")
+            example.fingerprint.blockWebGPU = true
+            example.firefoxPrivacy.blockGPU = true
+            try example.validate()
+            let blocked = try example.inspectionURL(page).fragment ?? ""
+            try check(!blocked.contains("gpuModel=") && !blocked.contains("gpuDevice=") && blocked.contains("renderer="),
+                      "禁用 WebGPU 后仍检查型号或使 WebGL 设置失效")
+        }
+        print("PASS: 双内核 GPU 型号编码、WebGPU 禁用优先及 r2 兼容")
+        p.firefoxPrivacy.blockAudio = true
+        try rejects("同时关闭音频并设置噪声") { try p.validate() }
+        p.firefoxPrivacy.blockAudio = false
+        p.browser = .isletChromium
+        let plan = try LaunchPlan(profile:p,directory:storage.root,landing:page,localPort:nil)
+        try check(plan.arguments.contains("--islet-virtual-gpu=" + input.gpu) &&
+                  plan.arguments.contains("--islet-virtual-memory-mib=12800") &&
+                  plan.arguments.contains("--islet-offline-noise-dbfs=-54") &&
+                  plan.arguments.last == p.homepage,"普通首页启动参数错误")
+        p.fingerprint.blockDeviceMemory = true
+        try rejects("同时关闭和自定义内存") { try p.validate() }
+        p.fingerprint.blockDeviceMemory = false
+        p.fingerprint.blocked.insert(.webgl)
+        try rejects("同时关闭和自定义 WebGL") { try p.validate() }
+        p.browser = .chrome
+        let standard = try LaunchPlan(profile:p,directory:storage.root,landing:page,localPort:nil)
+        try check(!standard.arguments.contains(where:{$0.hasPrefix("--islet-")}),"第三方浏览器收到专用参数")
+        p.browser = .isletGecko
+        p.browsingDevice = KernelSettings()
+        let reset = p.firefoxPrivacy.preferences(profile:p,port:nil)
+        try check(reset["webgl.islet.virtualModel"] as? String == "" &&
+                  reset["dom.islet.memoryEnabled"] as? Bool == false &&
+                  reset["dom.islet.noiseDBFS"] as? Int == 0 && p.kernelSettings == input,"重置不完整")
+        print("PASS: 双内核日常浏览参数、持久化、禁用冲突、QA 隔离及恢复")
+    }
+
     static func fingerprints(_ storage:Storage) async throws {
         // 直接加载 0.2 的 JSON 形状，避免用新版编码器生成一个同名但已包含新字段的样本。
         let old = """
@@ -39,6 +128,21 @@ extension Tests {
             try check(try single.inspectionURL(page).fragment == "\(option.rawValue)=off" &&
                       single.fingerprint.arguments(proxied:false) == ["--disable-blink-features=\(features)"],
                       "单项开关与检测目标不匹配：\(option.rawValue)")
+        }
+        try browsingDevices(page, storage)
+        if let binary = Browser.isletChromium.binary, Profile.supportsGPUIdentity(binary) {
+            var web = Profile(name:"日常浏览读数",browser:.isletChromium,proxy:UUID())
+            web.browsingDevice = KernelSettings(gpu:"NVIDIA GeForce RTX 4090",memory:"12.5",noise:.medium)
+            let result = try await chrome(web,port:1,storage:storage)
+            try check(result.contains("id=\"checkedCount\">7</b>") &&
+                      result.range(of:#"id="diffCount"[^>]*>0</b>"#,options:.regularExpression) != nil &&
+                      result.contains(#"id="renderer">NVIDIA GeForce RTX 4090</dd>"#) &&
+                      result.contains(#"id="gpuVendor">nvidia</dd>"#) &&
+                      result.contains(#"id="gpuArchitecture">lovelace</dd>"#) &&
+                      result.contains(#"id="gpuDevice">0x2684</dd>"#) &&
+                      result.contains(#"id="gpuModel">NVIDIA GeForce RTX 4090</dd>"#) && result.contains("12.5 GiB"),
+                      "管理器启动后 WebGL、WebGPU、内存或离线音频检测未通过")
+            print("PASS: Chromium 管理器启动后 GPU 型号在 WebGL 与 WebGPU 一致，内存和离线音频符合配置")
         }
         try await offlineExperiment(page, storage)
         var profile = Profile(name:"测试",homepage:"https://example.invalid/#keep",language:"fr-FR",timezone:"Europe/Paris")

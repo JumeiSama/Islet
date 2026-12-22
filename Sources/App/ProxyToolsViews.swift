@@ -442,7 +442,7 @@ private struct ProxyHistory:View {
     @Environment(\.dismiss) var dismiss
     var body:some View {
         let samples = store.proxyConfig.history?[node.id] ?? []
-        let bound = store.library.profiles.filter { $0.proxy == node.id }
+        let bound = store.library.profiles.filter { store.library.uses($0,node:node.id) }
         let times = samples.compactMap(\.milliseconds)
         VStack(alignment:.leading,spacing:14) {
             HStack {

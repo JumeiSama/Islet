@@ -35,12 +35,16 @@ extension Store {
         return item.executable(storage)
     }
 
-    private func verifyIdle(_ p:Profile) throws {
+    func verifyIdle(_ p:Profile) throws {
         guard !closing, states[p.id] == nil, testing != p.id, !maintenance.contains(p.id) else {
             throw Problem("请等待维护结束并停止环境。")
         }
         let dir = storage.browserData(p.id)
         try ensureUnused(dir)
+        if let fd = try VaultIO.directory(dir) {
+            defer { close(fd) }
+            guard try VaultIO.info(fd,"SingletonLock") == nil else { throw Problem("浏览器目录仍有锁，请正常退出浏览器后重试。") }
+        }
         if p.browser.isGecko && FileManager.default.fileExists(atPath:dir.path) { try FirefoxPrivacy.ensureUnlocked(dir) }
     }
     func remove(_ p:Profile) throws {
@@ -79,7 +83,7 @@ extension Store {
             var rules = lib.deployments ?? []
             for item in items {
                 var p = item.profile
-                guard p.proxy == nil || lib.node(p.proxy) != nil else { throw Problem("原节点已丢失，无法安全恢复。") }
+                guard p.proxy == nil || lib.hasExit(p.proxy) else { throw Problem("原节点已丢失，无法安全恢复。") }
                 var suffix = 1
                 while !used.insert(p.name.trimmed.lowercased()).inserted {
                     p.name = String(item.profile.name.prefix(40)) + " · 恢复 \(suffix)"
@@ -105,13 +109,15 @@ extension Store {
         try verifyIdle(item.profile)
         let dir = storage.browserData(id)
         let fm = FileManager.default
+        let discarded = (library.packages ?? []).filter { $0.owner == id }
         var result:NSURL?
         if fm.fileExists(atPath:dir.path) { try fm.trashItem(at:dir,resultingItemURL:&result) }
-        do { try update { $0.recycled?.removeAll { $0.id == id } } }
+        do { try update { lib in lib.recycled?.removeAll { $0.id == id }; lib.packages?.removeAll { $0.owner == id } } }
         catch {
             if let trashed = result { try fm.moveItem(at:trashed as URL,to:dir) }
             throw error
         }
+        discardInstalledCopies(discarded)
     }
 
     // 使用有序队列，避免一键创建大量进程导致内存峰值。逐项重新读取环境，
@@ -180,5 +186,18 @@ extension Store {
         let task = Task.detached(priority:.utility) { try UsageRow.measure(url) }
         let bytes = try await withTaskCancellationHandler(operation:{ try await task.value },onCancel:{ task.cancel() })
         return UsageRow(bytes:bytes,categories:categories)
+    }
+}
+
+// 环境列表、批量选择与维护面板共用一个状态解释。启动、停止、内核测试和维护
+// 都占用资料目录，不能在同一时刻把某一行计为“未启动”又允许清理或编辑。
+extension Store {
+    func workspaceStatus(_ id:UUID) -> String {
+        if maintenance.contains(id) { return "维护中" }
+        if testing == id { return "测试中" }
+        return states[id] ?? "未启动"
+    }
+    func idle(_ id:UUID) -> Bool {
+        states[id] == nil && !maintenance.contains(id) && testing != id
     }
 }

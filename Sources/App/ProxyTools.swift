@@ -150,7 +150,9 @@ struct ProxyUpdate {
             },by:{ $0.0 }).mapValues { Set($0.map { $0.1 }) }
             func include(_ profile:Profile, recycled:Bool) {
                 if let id = profile.proxy {
-                    bindings[id,default:[]].append(BindingInfo(profile:profile.id,name:profile.name,recycled:recycled))
+                    for member in library.group(id)?.members ?? [id] {
+                        bindings[member,default:[]].append(BindingInfo(profile:profile.id,name:profile.name,recycled:recycled))
+                    }
                 }
             }
             for p in library.profiles { include(p,recycled:false) }
@@ -368,6 +370,9 @@ extension Store {
         // 同步校验与原子保存之间没有 await，不会让新的启动或维护任务插入。
         // 即使升级时 UUID 不变，也必须保护正在使用旧出口的环境。
         for row in rows where row.action == .replace {
+            if let old = row.old, row.item?.insecure == true, library.groups.contains(where:{ $0.members.contains(old.id) }) {
+                throw Problem("组成员不可替换为跳过证书校验的节点。")
+            }
             guard let id = row.old?.id, checking != id,
                   (plan.snapshot.bindings[id] ?? []).allSatisfy({
                       states[$0.profile] == nil && testing != $0.profile && !maintenance.contains($0.profile)

@@ -108,6 +108,14 @@ extension Tests {
         for engine in KernelFeed.browsers { try store.setAutomatic(engine,true) }
         await store.scheduledChecks()
         for engine in KernelFeed.browsers {
+            if engine == .isletChromium, Fingerprint.hasPrivacyRevision2(engine.binary),
+               catalog.first(where: { $0.browser == engine })?.revision == 1 {
+                try check(store.track(engine).active == nil && store.track(engine).message?.contains("已跳过") == true,
+                          "自动更新覆盖了更高修订号的随包内核")
+                // 只有自动更新跳过 r1。显式选择旧版本仍要完成安装、验证与回退的全流程。
+                await store.checkEngine(engine)
+                print("PASS: Chromium 同版本旧修订自动跳过，允许显式切换")
+            }
             let state = store.track(engine)
             guard let release = state.active else { throw Problem(state.message ?? "没有安装") }
             try check(store.binaryFor(engine) == release.executable(storage),"版本未切换")
@@ -126,6 +134,12 @@ extension Tests {
             await store.start(probe)
             try await Task.sleep(nanoseconds:750_000_000)
             try check(store.states[probe.id] == "运行中","更新后无法启动独立环境")
+            if engine == .isletChromium {
+                let plan = try LaunchPlan(profile:probe,directory:storage.root,landing:feed,localPort:nil)
+                try check(store.testBrowserArguments(probe.id).contains("--use-mock-keychain") &&
+                          !plan.arguments.contains("--use-mock-keychain"),"测试和日常启动的钥匙串未隔离")
+                print("PASS: Chromium 临时启动与日常钥匙串隔离")
+            }
             var denied = false
             do { try await store.activate(engine,nil) } catch { denied = true }
             try check(denied && store.track(engine).active == release,"运行中发生切换")

@@ -91,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let store, !store.states.isEmpty || store.pendingRegionPreviews > 0 || !store.maintenance.isEmpty || store.checking != nil || store.testing != nil else { return .terminateNow }
+        guard let store, store.importingArchive || !store.states.isEmpty || store.pendingRegionPreviews > 0 || !store.maintenance.isEmpty || store.checking != nil || store.testing != nil else { return .terminateNow }
         if store.closing { return .terminateLater }
         if store.states.isEmpty {
             // 即使只有临时检测在执行，也要等待它关闭内核，防止留下孤立进程。

@@ -19,15 +19,21 @@ struct EditProfile: View {
         }
     }
     var body: some View {
+        let report = store.compatibility(profile)
+        let initialized = isExisting && FileManager.default.fileExists(atPath:store.storage.browserData(profile.id).path)
+        let assigned = isExisting && store.library.assignedBrowsers.contains(profile.id)
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:10) {
                 Image(systemName:"slider.horizontal.3").foregroundStyle(Color.sea)
                 Text(isExisting ? "编辑环境" : "新建环境").font(.title2.bold())
                 Spacer()
                 Text(profile.browser.rawValue).font(.callout).foregroundStyle(Color.secondaryInk)
+                if KernelFeed.browsers.contains(profile.browser) {
+                    KernelOriginButton(browser: profile.browser, binary: try? store.resolveBrowser(profile))
+                }
             }.padding(.horizontal,22).padding(.top,18)
             LensPicker(label:"设置类别",value:$section,
-                       items:[(0,"基本信息"),(1,"指纹参数"),(2,"隐私保护"),(3,"代理地区"),(5,"内核测试"),(4,"离线实验")])
+                       items:[(0,"基本信息"),(1,"指纹参数"),(2,"隐私保护"),(3,"代理地区"),(5,"内核 QA"),(4,"离线演示")])
                 .padding(.horizontal,20).padding(.vertical,12).disabled(testing)
             if section == 0 {
                 Form {
@@ -38,7 +44,9 @@ struct EditProfile: View {
                             ForEach(Browser.allCases,id:\.self) { b in
                                 Text(b.rawValue + (store.binaryFor(b) == nil ? " · 未安装" : "")).tag(b)
                             }
-                        }.disabled(isExisting && FileManager.default.fileExists(atPath:store.storage.browserData(profile.id).path))
+                        }.disabled(initialized || assigned)
+                            .help(initialized ? "已有浏览器资料。请复制配置后再更换内核。" :
+                                  assigned ? "请先撤销这个环境的商店和本地扩展分配。" : "选择环境使用的浏览器。")
                         if profile.browser == .isletGecko {
                             Text("可在「内核管理」更新版本，或使用与管理器同目录的 IsletGecko.app。")
                                 .font(.callout).foregroundStyle(.secondary)
@@ -48,17 +56,28 @@ struct EditProfile: View {
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         TextField("启动首页",text:$profile.homepage,prompt:Text("留空打开本地环境检测页"))
+                        Toggle("启动时另开默认书签页",isOn:Binding(
+                            get:{ profile.openLinks ?? (!isExisting && store.library.linksForNew == true) },
+                            set:{ profile.openLinks = $0 }))
+                            .help("在工具中的「默认书签」统一编辑内容。清单为空时不会打开空白页。")
                         ProfileDetailsFields(store:store,profile:$profile)
                     }
                     Section("网络出口") {
-                        if store.library.nodes.count > 12 {
-                            TextField("查找节点",text:$search,prompt:Text("输入名称或服务器地址"))
+                        if store.library.nodes.count + store.library.groups.count > 12 {
+                            TextField("查找出口",text:$search,prompt:Text("输入组名、节点或服务器地址"))
                         }
                         Picker("代理",selection:$profile.proxy) {
                             Text("系统网络（不指定代理）").tag(nil as UUID?)
+                            ForEach(store.library.groups.filter { $0.id == profile.proxy || search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { g in
+                                Text("代理组 · \(g.name) · \(g.members.count) 个节点").tag(Optional(g.id))
+                            }
                             ForEach(options) { n in
                                 Text("\(n.name)  ·  \(n.kind.uppercased())  ·  \(n.server):\(String(n.port))  ·  \(String(n.id.uuidString.prefix(4)))").tag(Optional(n.id))
                             }
+                        }
+                        if let group = store.library.group(profile.proxy) {
+                            Text(group.policy.title + " · " + (group.live && !profile.needsRegion ? "运行中允许故障切换" : "启动时检测，运行中固定出口"))
+                                .font(.callout).foregroundStyle(.secondary)
                         }
                         if store.library.node(profile.proxy)?.insecure == true {
                             Label("此节点跳过 TLS 证书校验，请确认来源。",systemImage:"exclamationmark.triangle").foregroundStyle(.orange)
@@ -68,7 +87,7 @@ struct EditProfile: View {
                     }
                     Text(profile.browser.isGecko
                          ? "Gecko 使用独立目录和原生指纹保护。请在「隐私保护」中调整音频、画布、WebGL 和 CPU。"
-                         : "需要 Web Audio 限制和 CPU 上限时，请选择 IsletGecko 或 Firefox。已启用的环境可复制配置后更换浏览器。")
+                         : "IsletChromium 可限制硬件信息和离线音频。需要限制实时音频和 CPU 上限时，请选择 Gecko。")
                         .font(.callout).foregroundStyle(.secondary)
                 }.formStyle(.grouped).workspaceSwitch()
             } else if section == 1 {
@@ -82,15 +101,28 @@ struct EditProfile: View {
                 ExperimentPanel(settings:$profile.offlineExperiment,
                                 blocked:profile.browser.isGecko && profile.firefoxPrivacy.blockAudio)
             } else if profile.browser.isGecko {
-                FirefoxPanel(settings:$profile.firefoxPrivacy,proxied:profile.proxy != nil,custom:profile.browser == .isletGecko)
+                FirefoxPanel(settings:$profile.firefoxPrivacy,proxied:profile.proxy != nil,custom:profile.browser == .isletGecko, device:profile.activeDevice)
             } else {
                 ProtectionPanel(fingerprint:$profile.fingerprint,proxied:profile.proxy != nil,custom:profile.browser == .isletChromium)
             }
-            if let problem { Text(problem).foregroundStyle(.red).padding(.horizontal,20).padding(.bottom,10) }
+            if let problem {
+                Text(problem).foregroundStyle(Color.danger).padding(.horizontal,20).padding(.bottom,10)
+            } else if section != 4 && section != 5 {
+                HStack(alignment:.top,spacing:8) {
+                    let blocked = report.level == .incompatible || report.level == .missing
+                    Image(systemName:blocked ? "exclamationmark.triangle" : report.level == .review ? "info.circle" : "checkmark.circle")
+                        .foregroundStyle(blocked ? Color.danger : Color.sea)
+                    VStack(alignment:.leading,spacing:2) {
+                        Text(report.title).fontWeight(.medium)
+                        Text(report.detail).foregroundStyle(Color.secondaryInk).fixedSize(horizontal:false,vertical:true)
+                    }
+                }.font(.callout).padding(.horizontal,20).padding(.vertical,8).accessibilityElement(children:.combine)
+            }
             Divider()
             HStack {
                 if section == 1 {
                     Button("还原本页默认值") {
+                        profile.browsingDevice = KernelSettings()
                         profile.language = ""
                         profile.timezone = ""
                         profile.size = ""
@@ -121,7 +153,7 @@ struct EditProfile: View {
                     }.buttonStyle(ActionStyle(primary:false)).disabled(testing || !KernelQA.available)
                 } else {
                     Button("保存并检测") { save(inspect:true) }.buttonStyle(ActionStyle(primary:false))
-                        .disabled(profile.name.trimmed.isEmpty)
+                        .disabled(profile.name.trimmed.isEmpty || report.level == .missing || report.level == .incompatible)
                         .help("本次启动仅打开检测页，保留原来的启动首页")
                 }
                 Button("保存环境") { save(inspect:false) }.buttonStyle(ActionStyle())
@@ -129,6 +161,7 @@ struct EditProfile: View {
             }.padding(.horizontal,18).padding(.vertical,12)
         }.frame(width:610,height:630).background(Color.pane).tint(.sea)
             .interactiveDismissDisabled(testing)
+            .onChange(of:profile) { _,_ in problem = nil }
             .sheet(isPresented:$importing) { ImportView(store:store) }
     }
 
@@ -138,6 +171,7 @@ struct EditProfile: View {
             profile.group = profile.group.trimmed
             profile.homepage = profile.homepage.trimmed
             profile.kernelSettings = profile.kernelSettings.normalized
+            profile.browsingDevice = profile.browsingDevice.normalized
             profile.fingerprint.userAgent = profile.fingerprint.userAgent.trimmed
             profile.offlineExperiment.gpu = profile.offlineExperiment.gpu.trimmed
             profile.offlineExperiment.memory = profile.offlineExperiment.memory.trimmed
@@ -150,6 +184,9 @@ struct EditProfile: View {
 
     private var parameters: some View {
         Form {
+            if KernelFeed.browsers.contains(profile.browser) {
+                BrowsingDeviceFields(settings:$profile.browsingDevice, blocked:profile.webGPUBlocked)
+            }
             Section("语言与地区") {
                 Picker("首选语言",selection:$profile.language) {
                     Text("跟随系统").tag("")
@@ -200,7 +237,41 @@ struct EditProfile: View {
     }
 }
 
-// 网页定位与 IP 估算属于不同的数据源。仅拒绝定位不需要代理，也绝不触发地区查询。
+private struct BrowsingDeviceFields: View {
+    @Binding var settings: KernelSettings
+    let blocked: Bool
+
+    var body: some View {
+        Section {
+            TextField("GPU 型号",text:$settings.gpu,prompt:Text("留空使用内核默认值"))
+            if !settings.gpu.trimmed.isEmpty {
+                LabeledContent("WebGPU 匹配") {
+                    Text(blocked ? "已禁用，仅 WebGL 使用该型号" : GPUIdentity(settings.gpu.trimmed).summary)
+                        .foregroundStyle(.secondary).textSelection(.enabled)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
+            }
+            TextField("内存容量（GiB）",text:$settings.memory,prompt:Text("0.25 至 1024，例如 12.5"))
+            Picker("离线音频加噪",selection:$settings.noise) {
+                ForEach(OfflineExperiment.Noise.allCases,id:\.self) { level in
+                    Text(level == .off ? "关闭" : "\(level.rawValue) dBFS").tag(level)
+                }
+            }
+        } header: {
+            HStack {
+                Label("日常浏览 · 虚拟设备",systemImage:"cpu")
+                Spacer()
+                Button("恢复内核默认值") { settings = KernelSettings() }
+                    .buttonStyle(.link).disabled(settings == KernelSettings())
+            }
+        } footer: {
+            Text("重启环境后对普通网页生效。WebGPU 按型号匹配厂商、架构与设备 ID。多种 ID 对应同一型号时使用固定参考值。安全上下文可读取内存。加噪会影响网页导出的离线音频，实时播放保持原样。")
+                .fixedSize(horizontal:false,vertical:true)
+        }
+    }
+}
+
+// 仅拒绝定位不需要代理。只有用户明确选择出口定位时，才向内核提供查询结果。
 private struct RegionPanel: View {
     @ObservedObject var store: Store
     @Binding var profile: Profile
@@ -214,7 +285,7 @@ private struct RegionPanel: View {
         preview = nil
         query = Task { @MainActor in
             // 仅显示本次选中节点的结果。网络查询可能晚于切换面板或关闭窗口才返回，
-            // 取消后不能覆盖新一轮查询的状态，也不能把坐标写入 Profile。
+            // 取消后不能覆盖新一轮查询的状态，也不能自动把坐标写入 Profile。
             defer { if !Task.isCancelled { query = nil } }
             do {
                 let region = try await store.previewExitRegion(id)
@@ -235,10 +306,19 @@ private struct RegionPanel: View {
     var body: some View {
         Form {
             Section("网页定位 · 仅此环境") {
-                Toggle(profile.browser.isGecko ? "禁用网页定位" : "拒绝新的定位及其他权限弹窗",
-                       isOn:$profile.rejectLocationRequests)
+                if KernelFeed.browsers.contains(profile.browser) || profile.useExitLocation == true {
+                    Toggle("向已获定位授权的网站提供出口 IP 估算位置",isOn:Binding(
+                        get:{profile.useExitLocation == true},set:{profile.useExitLocation = $0}))
+                        .disabled(profile.useExitLocation != true && (profile.proxy == nil || profile.rejectLocationRequests))
+                    Text("需要绑定代理。每次启动查询一次，取 0.1° 网格中心，报告精度 50 公里。实际偏差可能更大。网站仍须获得定位权限。")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+                Toggle(profile.browser.isGecko ? "禁用网页定位" : profile.browser == .isletChromium ? "拒绝网站定位（包括已授权网站）" : "拒绝新的定位及其他权限弹窗",
+                       isOn:$profile.rejectLocationRequests).disabled(profile.useExitLocation == true)
                 Text(profile.browser.isGecko
                      ? "下次启动后网页将无法使用定位接口。关闭后仍由浏览器和系统决定是否授权。"
+                     : profile.browser == .isletChromium
+                     ? "仅拒绝定位，不改变相机、麦克风和已保存的网站授权。关闭并重启后恢复原权限。"
                      : "与「隐私保护」中的弹窗开关联动，也会拒绝新的相机和麦克风请求。已授权网站仍能定位，请在浏览器的网站设置中撤销授权。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
@@ -250,7 +330,7 @@ private struct RegionPanel: View {
                     Spacer()
                     if preview != nil { Button("清除结果") { clearPreview() }.buttonStyle(.link) }
                 }
-                Text("点击后通过所选代理访问 ipwho.is，服务方可见出口 IP。估算坐标仅在此显示，离开本页即清除。不会改变网页定位或自动匹配设置。")
+                Text("点击后通过所选代理访问 ipwho.is，服务方可见出口 IP。单次结果离开本页即清除。可选择把粗略中心用于启动检查，不改变网页定位。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 if let failure { Text(failure).foregroundStyle(.red) }
                 if let preview {
@@ -260,6 +340,27 @@ private struct RegionPanel: View {
                     LabeledContent("推断语言 / 环境语言",value:preview.language + " / " +
                         (profile.autoLanguage == true ? "启动时匹配" : profile.language.isEmpty ? "跟随系统" : profile.language))
                 }
+            }
+            Section("启动前核对出口范围") {
+                if let area = profile.exitArea {
+                    LabeledContent("出口中心（约）",value:area.description)
+                    Picker("允许半径",selection:Binding(get:{ profile.exitArea?.radius ?? 100 },
+                                                     set:{ profile.exitArea?.radius = $0 })) {
+                        ForEach(ExitArea.distances,id:\.self) { km in Text("\(km) 公里").tag(km) }
+                    }
+                    Button("取消范围限制") { profile.exitArea = nil }
+                }
+                if let area = preview?.area {
+                    Button(profile.exitArea == nil ? "将本次出口设为启动范围" : "改用本次查询的出口中心") {
+                        var updated = area
+                        updated.radius = profile.exitArea?.radius ?? 100
+                        profile.exitArea = updated
+                    }
+                } else if profile.exitArea == nil {
+                    Text("先查询一次出口，再选择是否限制启动范围。").foregroundStyle(.secondary)
+                }
+                Text("仅在设置范围后保存粗略中心。每次启动前检查出口，超出范围或查询失败将停止启动。IP 估算可能有偏差，不能代替设备定位。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             Section("启动时通过代理查询出口地区") {
                 Toggle("根据出口时区自动设置时区",isOn:Binding(
@@ -277,7 +378,7 @@ private struct RegionPanel: View {
                 }
             }
             Section("数据与启动行为") {
-                Label("仅开启启动查询中的任一选项时，启动或检测才会通过当前节点访问 ipwho.is。Islet 不保存出口 IP。",systemImage:"network")
+                Label("启用启动范围或任一自动查询选项后，启动或检测时将通过当前节点访问 ipwho.is。Islet 不保存出口 IP。",systemImage:"network")
                 Label("仅对本次启动生效，保留手动值。多语言地区可能推断不准，可只匹配时区。",systemImage:"globe")
                 Label("启动时查询一次，运行中不会跟随动态 IP 变化。查询失败会停止启动，不会改为直连。",systemImage:"exclamationmark.shield")
             }.foregroundStyle(Color.secondaryInk).lineSpacing(3).fixedSize(horizontal:false,vertical:true)
@@ -301,7 +402,7 @@ private struct KernelPanel: View {
                     Button("恢复默认") { settings = KernelSettings() }
                         .disabled(testing || settings == KernelSettings())
                 }
-                Text("参数随当前环境单独保存。测试只打开专用本地文件，不使用环境代理、首页或浏览数据。常规浏览不应用这些值。")
+                Text("参数随当前环境单独保存。测试只打开专用本地文件，不使用环境代理、首页或浏览数据。日常浏览请在「指纹参数」中设置。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             }
             Section {
@@ -374,6 +475,7 @@ private struct FirefoxPanel: View {
     @Binding var settings: FirefoxPrivacy
     let proxied: Bool
     let custom: Bool
+    let device: KernelSettings
     // 保留旧配置中的 nil，只有用户操作时才写入新字段。
     private func flag(_ property: WritableKeyPath<FirefoxPrivacy,Bool?>) -> Binding<Bool> {
         Binding(get:{ settings[keyPath:property] == true },set:{ settings[keyPath:property] = $0 })
@@ -384,6 +486,13 @@ private struct FirefoxPanel: View {
                 HStack {
                     Label("Gecko 原生指纹保护",systemImage:"shield.lefthalf.filled").font(.headline)
                     Spacer()
+                    if custom {
+                        Button("硬件保护") {
+                            // 保留 WebGL 绘制与实时音频。用户更严格的禁用选择不应被预设放宽。
+                            settings.blockGPU = true
+                            settings.blockOffline = true
+                        }.help("关闭 WebGPU 和离线音频。Gecko 默认限制 WebGL 调试信息且不提供内存读数。")
+                    }
                     Button("基础") { settings = FirefoxPrivacy() }
                     Button("严格") { settings = .strict }
                 }
@@ -398,7 +507,7 @@ private struct FirefoxPanel: View {
                     Text("48 kHz").tag(FirefoxPrivacy.SampleRate.video)
                 }.disabled(settings.blockAudio)
                 Picker("WebGL",selection:$settings.graphics) {
-                    Text("保留渲染，关闭调试信息").tag(FirefoxPrivacy.Graphics.limited)
+                    Text(device.gpu.isEmpty ? "保留渲染，关闭调试信息" : "保留渲染，使用虚拟型号").tag(FirefoxPrivacy.Graphics.limited)
                     Text("禁用 WebGL 及 WebGL 2").tag(FirefoxPrivacy.Graphics.disabled)
                 }
                 Picker("CPU 并发报告上限",selection:$settings.cpu) {
@@ -406,7 +515,9 @@ private struct FirefoxPanel: View {
                     Text("最多 4").tag(FirefoxPrivacy.CPU.four)
                     Text("最多 2").tag(FirefoxPrivacy.CPU.two)
                 }
-                LabeledContent("设备内存",value:"Gecko 不提供 deviceMemory")
+                LabeledContent("设备内存",value:device.memory.isEmpty
+                    ? (custom ? "默认不提供，可在指纹参数设置" : "Firefox 不提供 deviceMemory")
+                    : device.memory + " GiB")
                 Toggle("关闭游戏手柄接口",isOn:flag(\.blockGamepads))
                 Toggle("关闭媒体元素的音频输出选择",isOn:flag(\.blockAudioOutput))
             }
@@ -439,7 +550,8 @@ private struct ProtectionPanel: View {
     let custom:Bool
     private var total:Int {
         let count = fingerprint.blocked.union(proxied ? [.rtc] : []).count
-        let extra = [fingerprint.blockDebugRenderer,fingerprint.blockDeviceMemory,fingerprint.blockOfflineAudio]
+        let extra = [fingerprint.blockDebugRenderer,fingerprint.blockDeviceMemory,fingerprint.blockOfflineAudio,
+                     fingerprint.blockLocation,fingerprint.blockWebGPU]
         return count + (custom ? extra.filter { $0 == true }.count : 0)
     }
     private func flag(_ key:WritableKeyPath<Fingerprint,Bool?>) -> Binding<Bool> {
@@ -476,14 +588,26 @@ private struct ProtectionPanel: View {
                     if custom {
                         fingerprint.blockDeviceMemory = nil
                         fingerprint.blockDebugRenderer = nil
+                        fingerprint.blockLocation = nil
+                        fingerprint.blockWebGPU = nil
                         fingerprint.blockOfflineAudio = nil
                     }
+                }
+                if custom {
+                    Button("硬件保护") {
+                        fingerprint.blockDebugRenderer = true
+                        fingerprint.blockDeviceMemory = true
+                        fingerprint.blockWebGPU = true
+                        fingerprint.blockOfflineAudio = true
+                    }.help("限制网页和请求头中的硬件信息，保留 WebGL 绘制和实时音频")
                 }
                 Button("基础保护") {
                     fingerprint.blocked = Protection.basic
                     if custom {
                         fingerprint.blockDebugRenderer = true
                         fingerprint.blockDeviceMemory = true
+                        fingerprint.blockLocation = nil
+                        fingerprint.blockWebGPU = nil
                         fingerprint.blockOfflineAudio = nil
                     }
                 }
@@ -492,17 +616,25 @@ private struct ProtectionPanel: View {
                     if custom {
                         fingerprint.blockDeviceMemory = true
                         fingerprint.blockDebugRenderer = true
+                        fingerprint.blockLocation = true
+                        fingerprint.blockWebGPU = true
                         fingerprint.blockOfflineAudio = true
                     }
                 }
             }
             if custom {
-                HStack {
-                    Text("禁用").foregroundStyle(.secondary)
-                    Toggle("WebGL 调试信息",isOn:flag(\.blockDebugRenderer))
-                    Toggle("设备内存接口",isOn:flag(\.blockDeviceMemory))
-                    Toggle("离线音频",isOn:flag(\.blockOfflineAudio))
-                }
+                VStack(alignment:.leading,spacing:8) {
+                    HStack {
+                        Text("禁用").foregroundStyle(.secondary)
+                        Toggle("WebGL 调试信息",isOn:flag(\.blockDebugRenderer))
+                        Toggle("WebGPU 适配器",isOn:flag(\.blockWebGPU))
+                        Toggle("离线音频",isOn:flag(\.blockOfflineAudio))
+                    }
+                    HStack {
+                        Toggle("设备内存（网页及请求头）",isOn:flag(\.blockDeviceMemory))
+                        Toggle("网页定位（含已授权网站）",isOn:flag(\.blockLocation))
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
             }
             // 预设按钮固定在顶部，保护项在小屏幕内独立滚动，保留下方保存操作。
             ScrollView {

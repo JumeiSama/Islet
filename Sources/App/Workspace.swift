@@ -23,10 +23,13 @@ struct EnvironmentTemplate:Identifiable,Codable {
         value.kernelPin = nil
         value.kernelTest = nil
         value.experiment = nil
+        value.openLinks = nil
         value.proxy = nil
         value.autoTimezone = nil
         value.autoLanguage = nil
         value.showCoordinates = nil
+        value.useExitLocation = nil
+        value.exitArea = nil
         try value.validate()
         settings = value
     }
@@ -63,8 +66,11 @@ extension Store {
         value.id = current.id; value.name = current.name; value.updated = current.updated
         value.tags = current.tags; value.note = current.note
         value.launchCount = current.launchCount; value.kernelPin = current.kernelPin
+        value.openLinks = current.openLinks
         value.proxy = current.proxy; value.autoTimezone = current.autoTimezone
         value.autoLanguage = current.autoLanguage; value.showCoordinates = current.showCoordinates
+        value.exitArea = current.exitArea
+        value.useExitLocation = current.useExitLocation
         value.experiment = current.experiment; value.kernelTest = current.kernelTest
         try save(value)
     }
@@ -83,7 +89,7 @@ extension Store {
         }
         for id in targets.union(previous?.targets ?? []) {
             guard let p = library.profiles.first(where:{ $0.id == id }), p.browser.isGecko == bookmark.gecko,
-                  states[id] == nil, testing != id else { throw Problem("请先停止涉及的环境，确认浏览器类型一致。") }
+                  states[id] == nil, testing != id, !maintenance.contains(id) else { throw Problem("请先停止涉及的环境，确认浏览器类型一致。") }
         }
         try update { lib in
             var rules = lib.deployments ?? []

@@ -1,0 +1,42 @@
+--- a/dom/geolocation/Geolocation.cpp
++++ b/dom/geolocation/Geolocation.cpp
+@@ -5,6 +5,9 @@
+ #include "Geolocation.h"
+ 
+ #include "GeolocationIPCUtils.h"
++#include "mozilla/dom/GeolocationPosition.h"
++#include "prenv.h"
++#include <limits>
+ #include "GeolocationSystem.h"
+ #include "mozilla/ClearOnShutdown.h"
+ #include "mozilla/CycleCollectedJSContext.h"  // for nsAutoMicroTask
+@@ -449,6 +452,29 @@
+ 
+   RefPtr<GeolocationService> gs =
+       GeolocationService::GetGeolocationService(mLocator->GetBrowsingContext());
++  // 仅在站点与系统权限检查完成后提供本次启动的粗略 IP 坐标。
++  // 不读取设备 GPS，不跨启动复用缓存。沿用异步通知和 clearWatch 生命周期。
++  if (const char* city = PR_GetEnv("ISLET_COARSE_LOCATION")) {
++    const nsCString pair(city);
++    const int32_t comma = pair.FindChar(',');
++    nsresult latStatus = NS_ERROR_FAILURE;
++    nsresult lonStatus = NS_ERROR_FAILURE;
++    const int32_t lat = comma > 0 ? Substring(pair, 0, comma).ToInteger(&latStatus) : 0;
++    const int32_t lon = comma > 0 ? Substring(pair, comma + 1).ToInteger(&lonStatus) : 0;
++    if (NS_FAILED(latStatus) || NS_FAILED(lonStatus) || lat < -900 ||
++        lat > 900 || lon < -1800 || lon > 1800) {
++      NotifyError(GeolocationPositionError_Binding::POSITION_UNAVAILABLE);
++      return NS_OK;
++    }
++    const double unknown = std::numeric_limits<double>::quiet_NaN();
++    RefPtr<nsGeoPosition> position = new nsGeoPosition(
++        lat / 10.0, lon / 10.0, unknown, 50000.0, unknown, unknown, unknown,
++        PR_Now() / PR_USEC_PER_MSEC);
++    if (mIsWatchPositionRequest) {
++      mLocator->NotifyAllowedRequest(this);
++    }
++    return Update(position);
++  }
+   bool canUseCache = false;
+   CachedPositionAndAccuracy lastPosition = gs->GetCachedPosition();
+   if (lastPosition.position) {

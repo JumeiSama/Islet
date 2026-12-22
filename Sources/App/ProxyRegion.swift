@@ -1,13 +1,39 @@
 import Foundation
 
+// 仅在用户选择“设为启动范围”时保存约 0.1 度精度的出口中心。使用整数存储，
+// 防止经 JSON 往返后浮点比较误判。它不是用户设备的精确位置。
+struct ExitArea: Codable, Equatable {
+    let lat10: Int
+    let lon10: Int
+    var radius: Int = 100
+    static let distances = [50,100,300,500]
+    var valid: Bool {
+        (-900...900).contains(lat10) && (-1800...1800).contains(lon10) && Self.distances.contains(radius)
+    }
+    var description: String {
+        String(format:"%.1f°, %.1f°",locale:Locale(identifier:"en_US_POSIX"),Double(lat10)/10,Double(lon10)/10)
+    }
+    // 球面距离自然处理国际日期变更线。接近对跖点时约束舍入误差，避免 asin 返回 NaN。
+    func contains(_ other: ExitArea?) -> Bool {
+        guard valid, let other, other.valid else { return false }
+        let scale = Double.pi / 1800
+        let dLat = Double(other.lat10-lat10)*scale
+        let dLon = Double(other.lon10-lon10)*scale
+        let lat = sin(dLat/2), lon = sin(dLon/2)
+        let a = lat*lat + cos(Double(lat10)*scale)*cos(Double(other.lat10)*scale)*lon*lon
+        return 12742 * asin(sqrt(min(1,max(0,a)))) <= Double(radius)
+    }
+}
+
 // 调用方只在用户开启自动匹配、当前环境的 Mihomo 就绪后调用 fetch。
 // 结果只供本次启动使用，不持有原始响应，也不读写环境配置。
 struct ProxyRegion {
     let country: String
     let timezone: String
     let language: String
-    // 只保留粗略的显示文本，不保存精确位置，也不向浏览器进程下发坐标。
+    // 显示值与启动值分离。内核只接收整数形式的 0.1 度网格中心。
     var coordinates: String? = nil
+    var area: ExitArea?
 
     #if ISLET_TESTS
     static let target = "http://islet.invalid/region"
@@ -153,6 +179,7 @@ struct ProxyRegion {
             guard let point = try? JSONDecoder().decode(Point.self,from:output.dropLast(statusLength)),
                   (-90...90).contains(point.latitude), (-180...180).contains(point.longitude)
             else { throw Problem("地区服务没有返回有效的经纬度，请稍后重试或取消显示坐标。") }
+            result.area = ExitArea(lat10:Int((point.latitude * 10).rounded()),lon10:Int((point.longitude * 10).rounded()))
             result.coordinates = String(format:"%.2f°, %.2f°",locale:Locale(identifier:"en_US_POSIX"),
                                         point.latitude,point.longitude)
         }
@@ -169,6 +196,8 @@ extension Profile {
         copy.autoLanguage = nil
         copy.autoTimezone = nil
         copy.showCoordinates = nil
+        copy.useExitLocation = nil
+        copy.exitArea = nil
         return copy
     }
 }

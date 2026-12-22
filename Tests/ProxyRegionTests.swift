@@ -2,6 +2,23 @@ import Foundation
 
 extension Tests {
     static func regionTests() throws {
+        let point = ExitArea(lat10:355,lon10:-1223)
+        let dir = FileManager.default.temporaryDirectory
+        for browser in KernelFeed.browsers {
+            var p = Profile(name:"地区",browser:browser,proxy:UUID(),homepage:"https://example.invalid/")
+            p.useExitLocation = true
+            try p.validate()
+            let resolved = p.resolved(using:ProxyRegion(country:"US",timezone:"America/Los_Angeles",language:"en-US",area:point))
+            let plan = try LaunchPlan(profile:resolved,directory:dir,landing:dir,localPort:9090,exitLocation:point)
+            try check(plan.environment["ISLET_COARSE_LOCATION"] == "355,-1223" &&
+                      !plan.arguments.joined().contains("355,-1223") && !resolved.needsRegion,"坐标传递或清理异常")
+            p.rejectLocationRequests = true
+            try rejects("禁止定位时仍设置出口坐标") { try p.validate() }
+            p.rejectLocationRequests = false
+            p.proxy = nil
+            try rejects("没有代理也启用出口定位") { try p.validate() }
+        }
+        print("PASS: 双内核出口定位的授权冲突、无代理拒绝和环境隔离")
         // 不启动 curl。模拟 --write-out 在正文末尾追加状态码的实际输出，
         // 让离线测试和 fetch 走同一个解析入口。
         func output(_ body: String, _ status: String = "200") -> Data {

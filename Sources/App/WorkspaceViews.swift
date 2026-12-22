@@ -177,7 +177,10 @@ struct EngineCenter:View {
             HStack {
                 Image(systemName:"shippingbox").font(.title2).foregroundStyle(Color.sea)
                 VStack(alignment:.leading,spacing:4) {
-                    Text(b.rawValue).font(.headline)
+                    HStack(spacing: 4) {
+                        Text(b.rawValue).font(.headline)
+                        KernelOriginButton(browser: b, binary: store.binaryFor(b))
+                    }
                     Text(track.active?.label ?? original.map{ $0 + " · 随包或本机" } ?? "未安装")
                 }
                 Spacer()
@@ -317,5 +320,58 @@ struct DeploymentForm:View {
             }
         }.padding(24).frame(width:590).textFieldStyle(.roundedBorder)
             .onAppear { entryID = entries.first?.id; load(entryID) }
+    }
+}
+
+/// 信息按钮保留在版本旁边，平时不占一整行。打开时再读取成品，锁定、回退或切换
+/// 全局版本后都会重新解析对应包，不会把管理器随包版的资料套在固定的旧内核上。
+struct KernelOriginButton: View {
+    let browser: Browser
+    let binary: URL?
+    @State private var expanded = false
+
+    var body: some View {
+        Button { expanded.toggle() } label: {
+            Image(systemName: "info.circle").frame(width: 20, height: 20)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("\(browser.rawValue) 来源与能力")
+        .help("查看所选内核的来源与能力")
+        .popover(isPresented: $expanded) {
+            KernelOriginSummary(browser: browser, binary: binary)
+        }
+    }
+}
+
+struct KernelOriginSummary: View {
+    let browser: Browser
+    let binary: URL?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("\(browser.rawValue) 来源与能力").font(.headline)
+            if let origin = KernelOrigin.read(browser, binary: binary) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(origin.upstream) \(origin.version)").fontWeight(.medium)
+                    if let build = origin.build { Text(build).monospacedDigit().foregroundStyle(Color.secondaryInk) }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("上游提交").foregroundStyle(Color.secondaryInk)
+                    Text(origin.commit ?? "未提供可核对的提交").font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("内核声明的能力").foregroundStyle(Color.secondaryInk)
+                    Text(origin.features.isEmpty ? "未找到已知能力标记" : origin.features.joined(separator: "、"))
+                }
+                Text("资料来自当前所选应用包。网页实际可用的功能还取决于环境设置和授权。")
+                    .font(.callout).foregroundStyle(Color.secondaryInk)
+            } else {
+                Text(binary == nil ? "未找到所选内核，请检查安装位置或版本锁定。" : "无法核实此应用的内核资料。")
+                    .foregroundStyle(Color.secondaryInk)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(20).frame(width: 392, alignment: .leading)
     }
 }
