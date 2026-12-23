@@ -1,6 +1,8 @@
 # IsletChromium 退出修复与验证
 
-此分支的 macOS 管理器为 0.10.0 构建 17。公开的 0.10.0 构建 16 和原始 r4 更新包不含本次完整修复。两者沿用同一 Chromium 162.0.8228.0 上游提交，单看浏览器版本号无法判断是否包含修复。
+[Islet 0.10.0 构建 17 预发布版](https://github.com/JumeiSama/Islet/releases/tag/v0.10.0-build.17)提供完整的退出修复，需使用该版的双内核包。正式版构建 16 和原始 r4 更新包不含本次完整修复。两版沿用同一 Chromium 162.0.8228.0 上游提交，单看浏览器版本号无法判断是否包含修复。
+
+[下载构建 17 双内核版](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.zip) · [本版 SHA-256](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/SHA256SUMS.txt) · [三轮成品测试](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.tests.json) · [内核来源核对](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/kernel-provenance.json)
 
 ## 对日常使用的影响
 

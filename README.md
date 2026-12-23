@@ -21,6 +21,14 @@ Islet 在一台 Mac 上为不同账号和项目建立独立浏览环境，分别
 
 **从旧版升级**　先停止环境、退出管理器，备份整个 `~/Library/Application Support/Islet/`，并保留原应用与钥匙串。请勿让新旧版本交替写入同一份资料。详见[安装与升级指南](docs/版本与部署.md)。
 
+### Chromium 退出超时修复 · 构建 17 预发布版
+
+遇到停止环境耗时过长，或 `--dump-dom` 输出网页后以状态 2 退出时，可试用 [构建 17 双内核版](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.zip)。请使用[构建 17 的 SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/SHA256SUMS.txt)。两个版本的安装包同名，建议分目录保存。
+
+解压后在环境中选择 IsletChromium 的「随包版」，核对内核信息显示「有序退出」和「本地重链验证版」。仅升级管理器或继续锁定旧内核只能获得部分修复。此包基于 r4 框架重新链接，采用本机临时签名，未经 Apple 公证，仅供手动下载。正式版的内核更新通道保持不变。
+
+[预发布说明](https://github.com/JumeiSama/Islet/releases/tag/v0.10.0-build.17) · [修复原理与复测步骤](docs/Chromium退出修复.md) · [三轮成品测试](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.tests.json)
+
 ![Islet 0.10.0 工作区，按环境查看内核、网络出口和运行状态](docs/环境列表.png)
 
 ## 浏览器环境管理
