@@ -35,8 +35,8 @@
     "description":"Islet 是适用于 Apple 芯片 Mac 的指纹浏览器。按环境独立保存 Cookie 和历史记录，在本机检测浏览器指纹、设置代理组、加密备份环境。可下载 Chromium 与 Gecko 双内核版，支持 macOS 14 及以上版本。"
   }
   </script>
-  <script type="module" crossorigin src="./assets/index-BDFZKqUH.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/site-n8IKShZo.css">
+  <script type="module" crossorigin src="./assets/index-9DEqcOJJ.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/site-Yl5DWyM0.css">
 </head>
 <body id="overview">
   <a class="skip" href="#main">跳到主要内容</a>
@@ -58,7 +58,7 @@
           <a class="plain-cta" href="#get">下载 Mac 版</a>
           <a class="plain-cta" href="#features">查看功能</a>
         </div>
-        <small>正式版 0.10.0 · Apple 芯片 · macOS 14 及以上</small>
+        <small>Islet 0.10.0 · Apple 芯片 · macOS 14 及以上</small>
       </div>
     </section>
     <section id="workspace" class="wrap" aria-label="工作区预览">
@@ -116,8 +116,8 @@
           <p>IsletGecko 和独立 QA 版基于 Firefox 162.0.1。IsletChromium 基于 Chromium 162.0.8228.0 的 main 开发线。可在「内核管理」检查更新，或为单个环境固定版本。</p></details>
         <details><summary>Chromium 退出超时会丢失 Cookie 吗？</summary>
           <p>退出超时本身不能说明 Cookie 已丢失。强制结束浏览器可能中断最近的写入。若经常遇到超时，请先备份环境，再到下载区试用构建 17 双内核预发布版。选择 IsletChromium 的「随包版」，在内核信息中确认显示「有序退出」。</p></details>
-        <details><summary>解压后怎样开始？</summary>
-          <p>保留完整的 Islet 文件夹，打开 Islet.app。点「新建环境」，输入名称，选择浏览器并保存。回到列表点击「启动」。首次使用可选择系统网络。</p></details>
+        <details><summary>怎样安装并开始使用？</summary>
+          <p>使用 DMG 时，把 Islet 拖到「应用程序」，复制完成后推出磁盘，再从「应用程序」打开 Islet。双内核 ZIP 请保留整个文件夹，打开其中的 Islet.app。点「新建环境」，输入名称，选择浏览器并保存。回到列表点击「启动」。首次使用可选择系统网络。</p></details>
         <details><summary>环境数据保存在哪里？</summary>
           <p>环境索引和浏览器资料都保存在当前 Mac。可在「本机设置」中打开数据目录。浏览器自身的账号同步和网站数据传输依各自设置执行。</p></details>
         <details><summary>怎样为不同环境设置代理？</summary>
@@ -139,29 +139,35 @@
     <section id="get" class="wrap">
       <div>
         <h2>下载 Islet 0.10.0</h2>
-        <p>正式版构建 16，适用于 Apple 芯片 Mac，需 macOS 14 或更高版本。</p>
+        <p>适用于 Apple 芯片 Mac，需 macOS 14 或更高版本。</p>
+        <small>应用采用本机临时签名，未经 Apple 公证。请核对相应的 SHA-256，升级前先停止环境并备份资料。</small>
       </div>
       <div class="release">
+        <div id="chromium-preview">
+          <h3>构建 17 预发布版 · Chromium 退出修复</h3>
+          <div class="actions" id="preview-downloads">
+            <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.dmg">下载双内核 DMG</a>
+            <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.zip">双内核 ZIP</a>
+          </div>
+          <p>打开 DMG，将 Islet 拖到「应用程序」。复制完成后推出磁盘，再从「应用程序」打开 Islet。</p>
+          <small>Chromium 基于 r4 重新链接。已有环境请选「随包版」以启用完整修复。</small>
+          <div class="links">
+            <a href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.dmg.sha256">DMG 校验值</a>
+            <a href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/SHA256SUMS.txt">ZIP 校验值</a>
+            <a href="https://github.com/JumeiSama/Islet/releases/tag/v0.10.0-build.17">预发布说明 ↗</a>
+          </div>
+        </div>
+        <h3>构建 16 正式版</h3>
         <div class="actions" id="downloads">
-          <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-Dual-macOS-arm64.zip">下载双内核版</a>
+          <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-Dual-macOS-arm64.zip">下载双内核 ZIP</a>
           <a class="plain-cta" href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-macOS-arm64.zip">仅下载管理器</a>
         </div>
-        <p>首次使用建议下载双内核版，含 Gecko 和 Chromium。已有兼容浏览器时，可以仅下载管理器。</p>
-        <small>两个 ZIP 包内的应用均为本机临时签名，未经 Apple 公证。打开前请核对来源和 SHA-256。</small>
+        <p>双内核 ZIP 请完整解压并保留同级文件。已有兼容浏览器时可仅安装管理器。</p>
         <div class="links">
           <a href="https://github.com/JumeiSama/Islet/releases/tag/v0.10.0">发行说明 ↗</a>
-          <a href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0/SHA256SUMS.txt">SHA-256 校验文件</a>
+          <a href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0/SHA256SUMS.txt">正式版校验值</a>
           <a href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-source.zip">项目源码</a>
           <a href="https://github.com/JumeiSama/Islet/releases">历史版本</a>
-        </div>
-        <div id="chromium-preview">
-          <p><strong>Chromium 退出修复 · 构建 17 预发布版</strong></p>
-          <small>遇到退出超时可试用此版。先备份环境，再选择「随包版」内核。此版基于 r4 重新链接，仅供手动下载，未经 Apple 公证。</small>
-          <div class="links">
-            <a href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.zip">下载预发布双内核版</a>
-            <a href="https://github.com/JumeiSama/Islet/releases/tag/v0.10.0-build.17">预发布说明 ↗</a>
-            <a href="https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/SHA256SUMS.txt">预发布版 SHA-256</a>
-          </div>
         </div>
       </div>
     </section>
