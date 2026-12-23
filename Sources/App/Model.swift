@@ -16,6 +16,14 @@ enum Browser: String, CaseIterable, Codable {
     case chrome = "Google Chrome", chromium = "Chromium", brave = "Brave Browser", edge = "Microsoft Edge"
     case firefoxDev = "Firefox Developer Edition", firefox = "Firefox"
     var isGecko: Bool { self == .isletGecko || self == .firefox || self == .firefoxDev }
+
+    // DMG 在外层应用签名前写入布局标记。用签名覆盖的标记决定路径，可让旧 ZIP
+    // 继续使用同级内核，也避免内置版缺少文件时误启 /Applications 中的旧内核。
+    static var embeddedHelpers: URL? {
+        guard Bundle.main.object(forInfoDictionaryKey: "IsletEmbeddedKernels") as? Bool == true else { return nil }
+        return Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers", isDirectory: true)
+    }
+
     var binary: URL? {
         // 仅支持已知的、用户自主安装的浏览器，不能从订阅或网页指定待执行的程序。
         var roots = [URL(fileURLWithPath: "/Applications"), FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
@@ -25,7 +33,11 @@ enum Browser: String, CaseIterable, Codable {
             #if ISLET_TESTS || ISLET_RENDER
             roots = [URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("dist")]
             #else
-            roots.insert(Bundle.main.bundleURL.deletingLastPathComponent(),at:0)
+            if let helpers = Self.embeddedHelpers {
+                roots = [helpers]
+            } else {
+                roots.insert(Bundle.main.bundleURL.deletingLastPathComponent(),at:0)
+            }
             #endif
         }
         for root in roots {

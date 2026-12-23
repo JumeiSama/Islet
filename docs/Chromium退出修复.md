@@ -2,14 +2,14 @@
 
 [Islet 0.10.0 构建 17 预发布版](https://github.com/JumeiSama/Islet/releases/tag/v0.10.0-build.17)提供完整的退出修复，需使用该版的双内核包。正式版构建 16 和原始 r4 更新包不含本次完整修复。两版沿用同一 Chromium 162.0.8228.0 上游提交，单看浏览器版本号无法判断是否包含修复。
 
-[下载构建 17 双内核版](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.zip) · [本版 SHA-256](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/SHA256SUMS.txt) · [三轮成品测试](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.tests.json) · [内核来源核对](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/kernel-provenance.json)
+[下载构建 17 双内核 DMG](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.dmg) · [DMG 校验值](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.dmg.sha256) · [双内核 ZIP](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.zip) · [ZIP 校验值](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/SHA256SUMS.txt) · [三轮成品测试](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.tests.json) · [内核来源核对](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/kernel-provenance.json)
 
 ## 对日常使用的影响
 
 - **浏览**　复现时页面已经显示，命令行也已输出正确的 DOM。问题出现在结束进程阶段。高负载时隐藏的渲染器还可能迟迟无法处理关闭通知。启动时若系统后台队列在 50 毫秒内没有响应，本次运行会保留隐藏渲染器的调度机会。后台工作量与耗电可能增加。没有更改站点权限、浏览器沙箱、网页定时器或代理规则。
 - **Cookie 和网站数据**　旧版超时样本中，重开仍能读到持久 Cookie，不能据超时断定数据已经丢失。旧管理器的四秒强制终止可能打断网络服务和存储写回。遇到异常退出提示时，请重开原环境核对最近的操作及登录状态。默认设置下，测试站的会话 Cookie 会随会话结束而消失。恢复上次会话、站点自行注销、有效期和钥匙串权限也会影响登录。
 - **停止环境**　管理器只通知自己启动的主进程。重复停止、批量停止和退出管理器共用同一次清理。浏览器还在运行时请处理离开页面或保存提示。看到「等待回收」时，环境暂时不可重启、编辑、备份或维护。关联的辅助进程结束后会继续回收代理。异常退出会提示核对资料，批量操作和本机 API 同样报告失败。
-- **升级与回退**　先停止旧环境，备份资料库并保留原钥匙串和原应用。完整解压双内核包，保持各应用同级，打开 Islet.app。在环境编辑器中选「随包版」，通过内核信息中的「有序退出」确认实际选用的版本。全局已激活的旧内核、环境单独固定的 r4 均不会被强行替换。旧版只获得管理器侧保护，其独立命令行仍可能超时。自动检查会跳过低于随包修订的同版本旧清单。
+- **升级与回退**　先停止旧环境，备份资料库并保留原钥匙串和原应用。使用 DMG 时将 Islet 拖到「应用程序」，推出磁盘后打开已安装的 Islet。使用 ZIP 时完整解压，保持各应用同级，打开 Islet.app。在环境编辑器中选「随包版」，通过内核信息中的「有序退出」确认实际选用的版本。全局已激活的旧内核、环境单独固定的 r4 均不会被强行替换。旧版只获得管理器侧保护，其独立命令行仍可能超时。自动检查会跳过低于随包修订的同版本旧清单。
 
 ## 根因和处理
 

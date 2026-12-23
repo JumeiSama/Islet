@@ -19,8 +19,9 @@ const downloads = ['Islet-Dual-macOS-arm64.zip', 'Islet-macOS-arm64.zip'].map(fi
 // 这样手动试用退出修复的用户不会拿正式版的校验文件核对构建 17。
 const previewTag = 'v0.10.0-build.17'
 const previewBase = releases + 'download/' + previewTag + '/'
-const previewLinks = [previewBase + 'Islet-Dual-macOS-arm64.zip', releases + 'tag/' + previewTag,
-  previewBase + 'SHA256SUMS.txt']
+const previewDMG = previewBase + 'Islet-Dual-macOS-arm64.dmg'
+const previewLinks = [previewDMG, previewBase + 'Islet-Dual-macOS-arm64.zip', previewDMG + '.sha256',
+  previewBase + 'SHA256SUMS.txt', releases + 'tag/' + previewTag]
 
 const browser = await chromium.launch({ channel: 'chrome' })
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } })
@@ -54,7 +55,9 @@ async function check(width, height, { dark = false, reduce = false, zoom = false
   assert.deepEqual(await page.locator('#chromium-preview a').evaluateAll(items => items.map(a => a.href)), previewLinks)
   assert.match(await page.locator('#chromium-preview').innerText(), /构建 17 预发布版/)
   for (const link of previewLinks) assert.ok(readme.includes('(' + link + ')'), 'README 缺少预发布链接 ' + link)
-  assert.ok((await page.locator('.intro small').textContent()).includes('正式版 ' + version))
+  assert.match(await page.locator('#preview-downloads a').first().innerText(), /双内核 DMG/)
+  assert.match(await page.locator('#chromium-preview p').innerText(), /拖到「应用程序」/)
+  assert.ok((await page.locator('.intro small').textContent()).includes('Islet ' + version))
   assert.equal(await page.locator('.workspace-bar h2 span').textContent(), version)
   assert.equal(await page.locator('#workspace-img').evaluate(img => img.complete && img.naturalWidth > 1000), true)
   if (width >= 1000) assert.ok((await page.locator('#full').boundingBox()).y < height * .46, '首屏截图位置过低')

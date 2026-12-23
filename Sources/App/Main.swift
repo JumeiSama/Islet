@@ -10,6 +10,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var lock: Int32 = -1
 
     static func main() {
+        // 验收时从临时安装位置运行实际管理器，验证日常启动用的三个路径。
+        // 在 AppKit 和资料库初始化前返回，不创建锁、不使用钥匙串，也不启动浏览器。
+        if CommandLine.arguments.dropFirst().elementsEqual(["--check-bundled-kernels"]) {
+            for browser in KernelFeed.browsers {
+                guard let file = browser.binary, KernelOrigin.read(browser, binary: file) != nil else { exit(1) }
+                print(file.path)
+            }
+            guard KernelQA.available else { exit(1) }
+            print(KernelQA.binary.path)
+            return
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.setActivationPolicy(.regular)

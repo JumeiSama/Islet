@@ -15,7 +15,8 @@ dist.mkdir(parents=True, exist_ok=True)
 
 # 源码采用明确的文件清单，不打入日志、浏览器数据、代理缓存和编译中间文件。
 with ZipFile(dist / "Islet-source.zip", "w", ZIP_DEFLATED) as source:
-    for name in ("README.md", "Package.swift", ".gitignore", "Resources", "Sources", "Tests", "docs",
+    for name in ("README.md", "Package.swift", ".gitignore", ".github/workflows/dual-dmg.yml",
+                 "Resources", "Sources", "Tests", "docs",
                  "examples", "licenses", "scripts", "Kernel", "Design", "Site"):
         path = Path(name)
         for item in sorted(path.rglob("*")) if path.is_dir() else [path]:
@@ -70,3 +71,8 @@ with tempfile.TemporaryDirectory(prefix="islet-release-") as temp:
     run("ditto", "--norsrc", dist / "Islet-source.zip", folder / "Islet-source.zip")
     run("ditto", "-c", "-k", "--norsrc", "--keepParent", folder,
         dist / name)
+
+# 双内核版必须同时生成可拖动的 DMG 和独立的校验文件。使用刚生成的 ZIP
+# 作为唯一输入，避免从默认 dist 目录捡到旧内核。打包或验收失败应中断发布。
+if "IsletChromium.app" in apps:
+    run("bash", project / "scripts/dmg.sh", dist / name)

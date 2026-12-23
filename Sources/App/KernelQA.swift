@@ -63,7 +63,10 @@ enum KernelQA {
     static let root = Bundle.main.bundleURL.deletingLastPathComponent()
     static let fixture = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/IsletDeviceTest.html")
     #endif
-    static let binary = root.appendingPathComponent("Gecko-QA/IsletGecko.app/Contents/MacOS/firefox")
+    // 两个 Gecko 的可执行文件同名。内置版给独立 QA 应用单独的包路径，
+    // 不改变其内部文件或签名，常规环境也不会把它识别成日常浏览器。
+    static let binary = Browser.embeddedHelpers?.appendingPathComponent("IsletGeckoQA.app/Contents/MacOS/firefox")
+        ?? root.appendingPathComponent("Gecko-QA/IsletGecko.app/Contents/MacOS/firefox")
     static var available: Bool {
         FileManager.default.isExecutableFile(atPath:binary.path) &&
         FileManager.default.isReadableFile(atPath:fixture.path)
@@ -76,7 +79,7 @@ enum KernelQA {
     static func measure(_ input:KernelSettings) async throws -> KernelReadings {
         let settings = input.normalized
         let mib = try settings.validatedMiB()
-        guard available else { throw Problem("未找到 QA 内核，请将完整版中的 Gecko-QA 文件夹放在 Islet.app 旁。") }
+        guard available else { throw Problem("未找到 QA 内核，请重新安装双内核版。使用 ZIP 时需保留同级的 Gecko-QA 文件夹。") }
         try Task.checkCancellation()
         let files = FileManager.default
         let dir = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("IsletQA-\(UUID())")

@@ -766,7 +766,7 @@ struct RootView: View {
                 }
                 Divider()
                 Text("Islet  " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.10.0") + "  ·  Mihomo  1.19.35").fontWeight(.semibold)
-                Label(KernelQA.available ? "Gecko QA 内核已就绪，可在环境中运行本机测试" : "未检测到 Gecko-QA 文件夹",
+                Label(KernelQA.available ? "Gecko QA 内核已就绪，可在环境中运行本机测试" : "未检测到独立的 Gecko QA 内核",
                       systemImage:KernelQA.available ? "checkmark.circle" : "exclamationmark.circle")
                     .foregroundStyle(KernelQA.available ? Color.sea : Color.secondaryInk)
                 Text("在编辑环境时可调整指纹参数和隐私保护。各浏览器支持程度不同，请用「启动并检测指纹」核对实测值。限制接口会影响部分网站功能。")

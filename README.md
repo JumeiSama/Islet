@@ -8,26 +8,23 @@ Islet 在一台 Mac 上为不同账号和项目建立独立浏览环境，分别
 
 ## 下载 Islet 0.10.0
 
-**正式版 · 构建 16 · Apple 芯片 Mac · macOS 14 或更高版本**
+**Apple 芯片 Mac · macOS 14 或更高版本**　应用采用本机临时签名（ad hoc），未经 Apple 公证。请先核对下载来源和所选安装包的 SHA-256。
 
-| 安装包 | 适合谁 |
+| 安装包 | 版本与安装方式 |
 | --- | --- |
-| [下载双内核版](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-Dual-macOS-arm64.zip) | 首次使用，含 IsletGecko 162.0.1 r4、IsletChromium 162.0.8228.0 r4 与独立 Gecko QA |
-| [仅下载管理器](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-macOS-arm64.zip) | 已安装 Chrome、Chromium、Brave、Edge 或 Firefox 等兼容浏览器 |
+| [下载双内核 DMG](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.dmg) · [DMG 校验值](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.dmg.sha256) | **构建 17 预发布版**，含 Chromium 退出修复。打开镜像，将 **Islet 拖到「应用程序」** |
+| [双内核 ZIP](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.zip) · [ZIP 校验值](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/SHA256SUMS.txt) | 构建 17 预发布版，含相同内核。解压后保留整个文件夹 |
+| [正式版双内核 ZIP](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-Dual-macOS-arm64.zip) · [仅下载管理器](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-macOS-arm64.zip) | 构建 16 正式版。管理器独立包需自备兼容浏览器 |
 
-[发行说明](https://github.com/JumeiSama/Islet/releases/tag/v0.10.0) · [SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/SHA256SUMS.txt) · [项目源码](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-source.zip) · [成品测试](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-Dual-macOS-arm64.tests.json) · [最新发行页](https://github.com/JumeiSama/Islet/releases/latest) · [历史版本](https://github.com/JumeiSama/Islet/releases)
+**安装 DMG**　复制完成后推出磁盘，从「应用程序」打开 Islet。IsletChromium、IsletGecko、独立 Gecko QA 和 Mihomo 都已放入应用内，无需逐个安装。使用双内核 ZIP 时请在本地新目录完整解压，打开其中的 `Islet.app`。详见[安装与升级指南](docs/版本与部署.md)。
 
-两个安装包均内置 Mihomo，采用本机临时签名（ad hoc），未经 Apple 公证。先核对下载来源与校验和，再解压到不参与云同步的本地新目录。请保留双内核版的完整目录，打开其中的 `Islet.app`。
+**从旧版升级**　先停止环境、退出管理器，备份整个 `~/Library/Application Support/Islet/`，保留原应用与钥匙串。若原来使用 ZIP，请在安装后确认启动的是「应用程序」里的新副本，避免交替写入同一资料库。
 
-**从旧版升级**　先停止环境、退出管理器，备份整个 `~/Library/Application Support/Islet/`，并保留原应用与钥匙串。请勿让新旧版本交替写入同一份资料。详见[安装与升级指南](docs/版本与部署.md)。
+**构建 17**　已有环境请为 IsletChromium 选择「随包版」，确认内核信息显示「有序退出」和「本地重链验证版」。Chromium 基于 r4 框架重新链接，仅供手动下载。只升级管理器或继续锁定旧内核只能获得部分修复。
 
-### Chromium 退出超时修复 · 构建 17 预发布版
+[预发布说明](https://github.com/JumeiSama/Islet/releases/tag/v0.10.0-build.17) · [修复原理与复测](docs/Chromium退出修复.md) · [ZIP 三轮成品测试](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.tests.json)
 
-遇到停止环境耗时过长，或 `--dump-dom` 输出网页后以状态 2 退出时，可试用 [构建 17 双内核版](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.zip)。请使用[构建 17 的 SHA-256 校验文件](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/SHA256SUMS.txt)。两个版本的安装包同名，建议分目录保存。
-
-解压后在环境中选择 IsletChromium 的「随包版」，核对内核信息显示「有序退出」和「本地重链验证版」。仅升级管理器或继续锁定旧内核只能获得部分修复。此包基于 r4 框架重新链接，采用本机临时签名，未经 Apple 公证，仅供手动下载。正式版的内核更新通道保持不变。
-
-[预发布说明](https://github.com/JumeiSama/Islet/releases/tag/v0.10.0-build.17) · [修复原理与复测步骤](docs/Chromium退出修复.md) · [三轮成品测试](https://github.com/JumeiSama/Islet/releases/download/v0.10.0-build.17/Islet-Dual-macOS-arm64.tests.json)
+[正式版说明](https://github.com/JumeiSama/Islet/releases/tag/v0.10.0) · [正式版校验文件](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/SHA256SUMS.txt) · [正式版源码](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-source.zip) · [正式版成品测试](https://github.com/JumeiSama/Islet/releases/download/v0.10.0/Islet-Dual-macOS-arm64.tests.json) · [最新正式版](https://github.com/JumeiSama/Islet/releases/latest) · [历史版本](https://github.com/JumeiSama/Islet/releases)
 
 ![Islet 0.10.0 工作区，按环境查看内核、网络出口和运行状态](docs/环境列表.png)
 
@@ -251,7 +248,7 @@ open dist/Islet.app
 
 - `test` 在临时目录中运行旧环境迁移、Firefox 严格模式与恢复、模拟代理地区、指纹对照与差异提示、解析、加密、配置生成、Mihomo 校验、Chrome 双路代理、同源存储隔离、代理检测及故障回收测试。另有表格、批量操作、订阅维护、快照、窗口布局、代理组、站点维护、本地扩展和跨库恢复测试。`./scripts/build.sh test --data-tools` 可单独运行数据与扩展回归。
 - `render` 使用模拟数据渲染界面到 `.build/`，无需真实节点。
-- 先构建常规内核，再执行 `./Kernel/QA/build.sh` 生成专用测试内核。两者打包后可通过 `python3 scripts/archive.py` 生成带有独立浏览器和源码的 `dist/Islet-Gecko-macOS-arm64.zip`。如已另行构建 IsletChromium，可用 `ISLET_INCLUDE_CHROMIUM=1 python3 scripts/archive.py` 生成 `dist/Islet-Dual-macOS-arm64.zip`。默认管理器构建生成应用及 `dist/Islet-macOS-arm64.zip`。应用仅做本机 ad hoc 签名，未做 Apple 公证。
+- 先构建常规内核，再执行 `./Kernel/QA/build.sh` 生成专用测试内核。两者打包后可通过 `python3 scripts/archive.py` 生成带有独立浏览器和源码的 `dist/Islet-Gecko-macOS-arm64.zip`。如已另行构建 IsletChromium，可用 `ISLET_INCLUDE_CHROMIUM=1 python3 scripts/archive.py` 同时生成双内核 ZIP、单应用 DMG 和 `.dmg.sha256`，见[DMG 打包与自动发布](docs/DMG发布.md)。默认管理器构建生成应用及 `dist/Islet-macOS-arm64.zip`。应用仅做本机 ad hoc 签名，未做 Apple 公证。
 - 为保留旧管理器和压缩包，可对构建和打包两条命令都设置 `ISLET_DIST_DIR=dist/0.10.0`。内核默认从 `dist/` 读取，可另设 `ISLET_KERNEL_DIR`。来源核验方法见[内核来源与更新](docs/内核来源与更新.md)。
 - [本机 AdsPower 分析与验证范围](docs/AdsPower分析.md)说明了参考依据与未覆盖的功能。Islet 使用自编译 Gecko、Chromium 或已安装的浏览器，没有移植 SunBrowser 的专有指纹实现。
 

@@ -1,0 +1,119 @@
+name: Dual-kernel macOS DMG
+
+# published 同时覆盖从草稿发布的正式版和预发布版。先发布、后补 ZIP 时可手动重跑。
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已发布且包含双内核 ZIP 的标签
+        type: string
+        required: true
+
+concurrency:
+  group: dual-dmg-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+  STEM: Islet-Dual-macOS-arm64
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.assets.outputs.build }}
+      sha: ${{ steps.assets.outputs.sha }}
+    steps:
+      - id: assets
+        name: Check the release and existing checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9][0-9A-Za-z._+-]*$ ]] || { echo '跳过非版本标签'; exit 0; }
+          gh release view "$TAG" --json isDraft,assets > release.json
+          jq -e '.isDraft == false' release.json >/dev/null
+          digest() {
+            jq -r --arg name "$1" '.assets[] | select(.name == $name) | .digest' release.json
+          }
+          zip="$(digest "$STEM.zip")"
+          [[ -n "$zip" ]] || { echo '无双内核 ZIP，跳过'; exit 0; }
+          [[ "$zip" =~ ^sha256:[0-9a-f]{64}$ ]]
+          dmg="$(digest "$STEM.dmg")"
+          check="$(digest "$STEM.dmg.sha256")"
+          # 已有产物时只核对，不重新压缩覆盖用户正在下载的版本。
+          if [[ -n "$dmg" || -n "$check" ]]; then
+            [[ "$dmg" =~ ^sha256:[0-9a-f]{64}$ && -n "$check" ]] || { echo '已有 DMG 附件不完整，请检查'; exit 1; }
+            gh release download "$TAG" --pattern "$STEM.dmg.sha256"
+            printf '%s  %s.dmg\n' "${dmg#sha256:}" "$STEM" | cmp - "$STEM.dmg.sha256"
+            echo "已确认 $TAG 的 DMG 和 SHA-256"
+            exit 0
+          fi
+          echo "sha=${zip#sha256:}" >> "$GITHUB_OUTPUT"
+          echo 'build=true' >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: inspect
+    if: needs.inspect.outputs.build == 'true'
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      # 使用默认分支上的打包工具。签名和镜像测试只读取应用文件，不执行下载包。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Download the published dual ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" --pattern "$STEM.zip" --dir dist
+      - name: Build, mount and verify
+        env:
+          SHA: ${{ needs.inspect.outputs.sha }}
+        run: bash scripts/dmg.sh "dist/$STEM.zip" --sha256 "$SHA"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-dmg
+          path: |
+            dist/Islet-Dual-macOS-arm64.dmg
+            dist/Islet-Dual-macOS-arm64.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: [inspect, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      # 写权限仅用于上传。再次核对原 ZIP，防止构建期间替换附件造成版本混用。
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-dmg
+      - name: Attach verified files without overwriting
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.inspect.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum "$STEM.dmg" | cmp - "$STEM.dmg.sha256"
+          digest() {
+            gh release view "$TAG" --json assets | jq -r --arg name "$1" '.assets[] | select(.name == $name) | .digest'
+          }
+          [[ "$(digest "$STEM.zip")" == "sha256:$SHA" ]]
+          gh release upload "$TAG" "$STEM.dmg" "$STEM.dmg.sha256"
+          for file in "$STEM.dmg" "$STEM.dmg.sha256"; do
+            [[ "$(digest "$file")" == "sha256:$(sha256sum "$file" | cut -d' ' -f1)" ]]
+          done

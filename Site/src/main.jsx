@@ -21,13 +21,13 @@ function Icon({ down }) {
   </svg>
 }
 
-for (const id of ['actions', 'downloads']) {
+for (const id of ['actions', 'downloads', 'preview-downloads']) {
   const container = byId(id)
   const links = [...container.querySelectorAll('a')].map(a => [a.getAttribute('href'), a.textContent])
   createRoot(container).render(links.map(([url, label], i) =>
     <GlassButton key={url} asChild size="lg" pull={false} material={i ? 'clear' : 'tinted'}
       className={i ? 'bg-white dark:bg-neutral-800' : 'bg-[#006c74] text-white'}
-      icon={<Icon down={!i || id === 'downloads'} />} iconPosition={i ? 'end' : 'start'}>
+      icon={<Icon down={!i || id !== 'actions'} />} iconPosition={i ? 'end' : 'start'}>
       <a href={url}>{label}</a>
     </GlassButton>
   ))

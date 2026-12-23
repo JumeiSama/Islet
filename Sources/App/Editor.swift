@@ -48,7 +48,7 @@ struct EditProfile: View {
                             .help(initialized ? "已有浏览器资料。请复制配置后再更换内核。" :
                                   assigned ? "请先撤销这个环境的商店和本地扩展分配。" : "选择环境使用的浏览器。")
                         if profile.browser == .isletGecko {
-                            Text("可在「内核管理」更新版本，或使用与管理器同目录的 IsletGecko.app。")
+                            Text("可在「内核管理」更新版本，或安装包含 IsletGecko 的双内核版。")
                                 .font(.callout).foregroundStyle(.secondary)
                         }
                         if profile.browser == .isletChromium {
@@ -431,7 +431,7 @@ private struct KernelPanel: View {
                     Text("可先试运行再保存。GPU 名称带 Islet QA 标记，音频测试不播放声音。")
                         .font(.callout).foregroundStyle(.secondary)
                 } else {
-                    Text("缺少 QA 内核。请将完整版的 Gecko-QA 文件夹放在 Islet.app 旁。")
+                    Text("缺少 QA 内核。请重新安装双内核版，使用 ZIP 时需保留同级的 Gecko-QA 文件夹。")
                         .foregroundStyle(.orange)
                 }
             }

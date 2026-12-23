@@ -9,6 +9,8 @@
 <key>CFBundleIdentifier</key><string>local.islet.browser</string>
 <key>CFBundleShortVersionString</key><string>0.10.0</string>
 <key>CFBundleVersion</key><string>17</string>
+<!-- 供打包脚本确认此管理器能识别内置内核。只有 DMG 副本设置 IsletEmbeddedKernels。 -->
+<key>IsletKernelLayoutVersion</key><integer>1</integer>
 <key>CFBundleIconFile</key><string>Islet.icns</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
